@@ -13,6 +13,7 @@ This Terraform configuration deploys a basic Azure network infrastructure with a
   - Name: `aks-cluster`
   - Node count: 2
   - VM size: Standard_B2s (2 vCPU, 4 GB RAM, Burstable)
+  - Availability Zones: 1 and 2 (for high availability)
   - Network: Azure CNI
   - Service CIDR: 10.1.0.0/16
 

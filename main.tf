@@ -48,6 +48,7 @@ resource "azurerm_kubernetes_cluster" "aks" {
     node_count     = var.aks_node_count
     vm_size        = var.aks_vm_size
     vnet_subnet_id = azurerm_subnet.subnet1.id
+    zones          = ["1", "2"]
   }
 
   identity {
