@@ -1,93 +1,145 @@
-# Azure
+# Azure Infrastructure with Terraform
 
+This Terraform configuration deploys a basic Azure network infrastructure with an AKS (Azure Kubernetes Service) cluster in the East US region (one of the cheapest Azure regions).
 
+## Infrastructure Components
 
-## Getting started
+- **Resource Group**: `rg-network`
+- **Virtual Network**: `vnet-main` (10.0.0.0/16)
+- **Subnets**:
+  - `subnet-1` (10.0.1.0/24) - Used by AKS
+  - `subnet-2` (10.0.2.0/24)
+- **AKS Cluster**:
+  - Name: `aks-cluster`
+  - Node count: 2
+  - VM size: Standard_B2s (2 vCPU, 4 GB RAM, Burstable)
+  - Network: Azure CNI
+  - Service CIDR: 10.1.0.0/16
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+## Prerequisites
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+- [Terraform](https://www.terraform.io/downloads) installed
+- [Azure CLI](https://docs.microsoft.com/en-us/cli/azure/install-azure-cli) installed
+- Azure subscription with appropriate permissions
+- Authenticated with Azure: `az login`
 
-## Add your files
+## Cost Estimate (East US Region)
 
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
+- **AKS Nodes (Standard_B2s)**: ~$0.0416/hour per node (~$60/month for 2 nodes)
+- **Load Balancer**: ~$0.025/hour (~$18/month)
+- **Total**: ~$0.108/hour or ~$78/month
 
+*Note: Using Standard_B2s (burstable VMs) in East US provides the lowest cost option. These VMs are suitable for development/testing workloads with variable CPU usage.*
+
+## Deployment
+
+1. **Initialize Terraform**:
+   ```bash
+   terraform init
+   ```
+
+2. **Review the plan**:
+   ```bash
+   terraform plan
+   ```
+
+3. **Apply the configuration**:
+   ```bash
+   terraform apply
+   ```
+   Type `yes` when prompted to confirm.
+
+4. **Wait for completion** (takes 5-10 minutes for AKS cluster creation)
+
+## Access AKS Cluster
+
+### Method 1: Using Azure CLI (Recommended)
+
+```bash
+az aks get-credentials --resource-group rg-network --name aks-cluster
 ```
-cd existing_repo
-git remote add origin https://git.epam.com/Balazs_Meszaros2/azure.git
-git branch -M main
-git push -uf origin main
+
+This automatically configures kubectl to use your AKS cluster.
+
+### Method 2: Using Terraform Output
+
+```bash
+# Export kubeconfig to a file
+terraform output -raw aks_kubeconfig > ~/.kube/config-aks
+
+# Use the config file
+export KUBECONFIG=~/.kube/config-aks
 ```
 
-## Integrate with your tools
+### Verify Access
 
-- [ ] [Set up project integrations](https://git.epam.com/Balazs_Meszaros2/azure/-/settings/integrations)
+```bash
+kubectl get nodes
+kubectl cluster-info
+```
 
-## Collaborate with your team
+You should see 2 nodes in Ready state.
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+## Customization
 
-## Test and Deploy
+You can customize the deployment by modifying values in `variables.tf` or by creating a `terraform.tfvars` file:
 
-Use the built-in continuous integration in GitLab.
+```hcl
+location            = "East US"        # Or "West US 2", "South Central US"
+aks_node_count      = 3
+aks_vm_size         = "Standard_D4as_v7"
+vnet_address_space  = "10.0.0.0/16"
+```
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+## Outputs
 
-***
+After deployment, you can view the outputs:
 
-# Editing this README
+```bash
+terraform output                    # View all outputs
+terraform output aks_cluster_name   # View specific output
+terraform output -raw aks_kubeconfig  # View kubeconfig (sensitive)
+```
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+## Clean Up
 
-## Suggestions for a good README
+To destroy all resources and avoid ongoing charges:
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+```bash
+terraform destroy
+```
 
-## Name
-Choose a self-explaining name for your project.
+Type `yes` when prompted to confirm.
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+## Network Configuration
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+- **VNet CIDR**: 10.0.0.0/16 (your subnets)
+- **Service CIDR**: 10.1.0.0/16 (Kubernetes services)
+- **DNS Service IP**: 10.1.0.10 (Kubernetes internal DNS)
+- **Docker Bridge CIDR**: 172.17.0.1/16 (Docker internal network)
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+## Files
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+- `main.tf` - Main infrastructure configuration
+- `variables.tf` - Variable definitions with defaults
+- `outputs.tf` - Output values
+- `terraform.tfvars` - (Optional) Custom variable values
+- `.gitignore` - Terraform-specific gitignore
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+## Troubleshooting
+
+### VM Size Not Available
+If you get an error about VM size not being available in your region, check available sizes:
+```bash
+az vm list-skus --location "East US" --output table
+```
+
+### CIDR Overlap Errors
+Ensure service CIDR (10.1.0.0/16) doesn't overlap with VNet CIDR (10.0.0.0/16).
 
 ## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
-
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
-
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
-
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
-
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
-
-## License
-For open source projects, say how it is licensed.
-
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+For issues related to:
+- **Terraform**: [Terraform Documentation](https://www.terraform.io/docs)
+- **Azure Provider**: [Azure Provider Documentation](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs)
+- **AKS**: [AKS Documentation](https://docs.microsoft.com/en-us/azure/aks/)

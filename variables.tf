@@ -5,9 +5,9 @@ variable "resource_group_name" {
 }
 
 variable "location" {
-  description = "Azure region for resources"
+  description = "Azure region for resources (East US is one of the cheapest)"
   type        = string
-  default     = "Germany West Central"
+  default     = "East US"
 }
 
 variable "vnet_name" {
@@ -65,7 +65,7 @@ variable "aks_node_count" {
 }
 
 variable "aks_vm_size" {
-  description = "VM size for AKS nodes (Standard_D2as_v7 is cheapest available)"
+  description = "VM size for AKS nodes (Standard_B2s is cheapest)"
   type        = string
-  default     = "Standard_D2as_v7"
+  default     = "Standard_B2s"
 }
