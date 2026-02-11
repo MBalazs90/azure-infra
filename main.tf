@@ -22,6 +22,10 @@ terraform {
       source  = "hashicorp/azuread"
       version = "~> 2.0"
     }
+    kubectl = {
+      source  = "gavinbunney/kubectl"
+      version = "~> 1.14"
+    }
   }
 
   backend "azurerm" {
@@ -67,6 +71,14 @@ provider "kubernetes" {
   client_certificate     = local.kube_config.client_certificate
   client_key             = local.kube_config.client_key
   cluster_ca_certificate = local.kube_config.cluster_ca_certificate
+}
+
+provider "kubectl" {
+  host                   = local.kube_config.host
+  client_certificate     = local.kube_config.client_certificate
+  client_key             = local.kube_config.client_key
+  cluster_ca_certificate = local.kube_config.cluster_ca_certificate
+  load_config_file       = false
 }
 
 # Reference resources created by bootstrap
@@ -178,59 +190,45 @@ resource "helm_release" "cert_manager" {
 }
 
 # Let's Encrypt staging issuer (use for testing to avoid rate limits)
-resource "kubernetes_manifest" "cluster_issuer_staging" {
-  manifest = {
-    apiVersion = "cert-manager.io/v1"
-    kind       = "ClusterIssuer"
-    metadata = {
-      name = "letsencrypt-staging"
-    }
-    spec = {
-      acme = {
-        server = "https://acme-staging-v02.api.letsencrypt.org/directory"
-        email  = var.letsencrypt_email
-        privateKeySecretRef = {
-          name = "letsencrypt-staging"
-        }
-        solvers = [{
-          http01 = {
-            ingress = {
-              ingressClassName = "nginx"
-            }
-          }
-        }]
-      }
-    }
-  }
+resource "kubectl_manifest" "cluster_issuer_staging" {
+  yaml_body = <<-YAML
+    apiVersion: cert-manager.io/v1
+    kind: ClusterIssuer
+    metadata:
+      name: letsencrypt-staging
+    spec:
+      acme:
+        server: https://acme-staging-v02.api.letsencrypt.org/directory
+        email: ${var.letsencrypt_email}
+        privateKeySecretRef:
+          name: letsencrypt-staging
+        solvers:
+          - http01:
+              ingress:
+                ingressClassName: nginx
+  YAML
 
   depends_on = [helm_release.cert_manager]
 }
 
 # Let's Encrypt production issuer
-resource "kubernetes_manifest" "cluster_issuer_prod" {
-  manifest = {
-    apiVersion = "cert-manager.io/v1"
-    kind       = "ClusterIssuer"
-    metadata = {
-      name = "letsencrypt-prod"
-    }
-    spec = {
-      acme = {
-        server = "https://acme-v02.api.letsencrypt.org/directory"
-        email  = var.letsencrypt_email
-        privateKeySecretRef = {
-          name = "letsencrypt-prod"
-        }
-        solvers = [{
-          http01 = {
-            ingress = {
-              ingressClassName = "nginx"
-            }
-          }
-        }]
-      }
-    }
-  }
+resource "kubectl_manifest" "cluster_issuer_prod" {
+  yaml_body = <<-YAML
+    apiVersion: cert-manager.io/v1
+    kind: ClusterIssuer
+    metadata:
+      name: letsencrypt-prod
+    spec:
+      acme:
+        server: https://acme-v02.api.letsencrypt.org/directory
+        email: ${var.letsencrypt_email}
+        privateKeySecretRef:
+          name: letsencrypt-prod
+        solvers:
+          - http01:
+              ingress:
+                ingressClassName: nginx
+  YAML
 
   depends_on = [helm_release.cert_manager]
 }
@@ -299,8 +297,8 @@ resource "helm_release" "argocd" {
     azurerm_kubernetes_cluster.aks,
     helm_release.nginx_ingress,
     helm_release.cert_manager,
-    kubernetes_manifest.cluster_issuer_staging,
-    kubernetes_manifest.cluster_issuer_prod,
+    kubectl_manifest.cluster_issuer_staging,
+    kubectl_manifest.cluster_issuer_prod,
     azuread_application_password.argocd,
   ]
 }
