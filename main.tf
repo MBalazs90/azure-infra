@@ -1,9 +1,34 @@
 terraform {
+  required_version = ">= 1.6.0"
+
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
       version = "~> 3.0"
     }
+    helm = {
+      source  = "hashicorp/helm"
+      version = "~> 2.12"
+    }
+    kubernetes = {
+      source  = "hashicorp/kubernetes"
+      version = "~> 2.24"
+    }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 4.0"
+    }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 2.0"
+    }
+  }
+
+  backend "azurerm" {
+    resource_group_name  = "rg-terraform-state"
+    storage_account_name = "tfstatew27h0c4b"
+    container_name       = "tfstate"
+    key                  = "staging.terraform.tfstate"
   }
 }
 
@@ -11,55 +36,371 @@ provider "azurerm" {
   features {}
 }
 
-resource "azurerm_resource_group" "main" {
-  name     = var.resource_group_name
-  location = var.location
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token
 }
 
-resource "azurerm_virtual_network" "main" {
-  name                = var.vnet_name
-  address_space       = [var.vnet_address_space]
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
+provider "azuread" {}
+
+locals {
+  # Use admin kubeconfig so Terraform bypasses Entra ID auth during apply
+  kube_config = {
+    host                   = azurerm_kubernetes_cluster.aks.kube_admin_config.0.host
+    client_certificate     = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.client_certificate)
+    client_key             = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.client_key)
+    cluster_ca_certificate = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.cluster_ca_certificate)
+  }
 }
 
-resource "azurerm_subnet" "subnet1" {
+provider "helm" {
+  kubernetes {
+    host                   = local.kube_config.host
+    client_certificate     = local.kube_config.client_certificate
+    client_key             = local.kube_config.client_key
+    cluster_ca_certificate = local.kube_config.cluster_ca_certificate
+  }
+}
+
+provider "kubernetes" {
+  host                   = local.kube_config.host
+  client_certificate     = local.kube_config.client_certificate
+  client_key             = local.kube_config.client_key
+  cluster_ca_certificate = local.kube_config.cluster_ca_certificate
+}
+
+# Reference resources created by bootstrap
+data "azurerm_resource_group" "main" {
+  name = var.resource_group_name
+}
+
+data "azurerm_subnet" "subnet1" {
   name                 = var.subnet1_name
-  resource_group_name  = azurerm_resource_group.main.name
-  virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = [var.subnet1_address_prefix]
-}
-
-resource "azurerm_subnet" "subnet2" {
-  name                 = var.subnet2_name
-  resource_group_name  = azurerm_resource_group.main.name
-  virtual_network_name = azurerm_virtual_network.main.name
-  address_prefixes     = [var.subnet2_address_prefix]
+  virtual_network_name = var.vnet_name
+  resource_group_name  = var.resource_group_name
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
-  name                = var.aks_cluster_name
-  location            = azurerm_resource_group.main.location
-  resource_group_name = azurerm_resource_group.main.name
-  dns_prefix          = var.aks_dns_prefix
+  name                      = var.aks_cluster_name
+  location                  = data.azurerm_resource_group.main.location
+  resource_group_name       = data.azurerm_resource_group.main.name
+  dns_prefix                = var.aks_dns_prefix
+  kubernetes_version        = var.kubernetes_version
+  private_cluster_enabled   = true
+  private_dns_zone_id       = "System"
+  node_resource_group       = var.aks_node_resource_group
+  tags                      = var.tags
 
   default_node_pool {
     name           = "default"
     node_count     = var.aks_node_count
     vm_size        = var.aks_vm_size
-    vnet_subnet_id = azurerm_subnet.subnet1.id
+    vnet_subnet_id = data.azurerm_subnet.subnet1.id
     zones          = ["1", "2"]
   }
 
   identity {
-    type = "SystemAssigned"
+    type         = "UserAssigned"
+    identity_ids = [var.aks_identity_id]
   }
 
   network_profile {
-    network_plugin    = "azure"
-    network_policy    = "azure"
-    service_cidr      = "10.1.0.0/16"
-    dns_service_ip    = "10.1.0.10"
+    network_plugin     = "azure"
+    network_policy     = "azure"
+    service_cidr       = "10.1.0.0/16"
+    dns_service_ip     = "10.1.0.10"
     docker_bridge_cidr = "172.17.0.1/16"
   }
+
+  azure_active_directory_role_based_access_control {
+    managed                = true
+    azure_rbac_enabled     = false # Use Kubernetes RBAC, not Azure RBAC
+    admin_group_object_ids = [azuread_group.aks_admins.object_id]
+  }
+}
+
+# Public IP for NGINX ingress - attach to AKS node resource group
+resource "azurerm_public_ip" "nginx_ingress" {
+  name                = "pip-nginx-ingress"
+  location            = data.azurerm_resource_group.main.location
+  resource_group_name = var.aks_node_resource_group
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  tags                = var.tags
+}
+
+# NGINX Ingress Controller with public Azure Load Balancer
+resource "helm_release" "nginx_ingress" {
+  name             = "nginx-ingress"
+  repository       = "https://kubernetes.github.io/ingress-nginx"
+  chart            = "ingress-nginx"
+  namespace        = "ingress-nginx"
+  create_namespace = true
+  version          = "4.8.3"
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+
+  values = [
+    <<-EOT
+    controller:
+      service:
+        type: LoadBalancer
+        annotations:
+          service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
+      config:
+        use-forwarded-headers: "true"
+        compute-full-forwarded-for: "true"
+        use-proxy-protocol: "false"
+        # Return 444 (no response) for requests that don't match any ingress rule
+        server-snippet: |
+          location / {
+            return 444;
+          }
+    EOT
+  ]
+}
+
+# cert-manager for TLS certificate management
+resource "helm_release" "cert_manager" {
+  name             = "cert-manager"
+  repository       = "https://charts.jetstack.io"
+  chart            = "cert-manager"
+  namespace        = "cert-manager"
+  create_namespace = true
+  version          = "v1.13.3"
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+
+  set {
+    name  = "installCRDs"
+    value = "true"
+  }
+}
+
+# Let's Encrypt staging issuer (use for testing to avoid rate limits)
+resource "kubernetes_manifest" "cluster_issuer_staging" {
+  manifest = {
+    apiVersion = "cert-manager.io/v1"
+    kind       = "ClusterIssuer"
+    metadata = {
+      name = "letsencrypt-staging"
+    }
+    spec = {
+      acme = {
+        server = "https://acme-staging-v02.api.letsencrypt.org/directory"
+        email  = var.letsencrypt_email
+        privateKeySecretRef = {
+          name = "letsencrypt-staging"
+        }
+        solvers = [{
+          http01 = {
+            ingress = {
+              ingressClassName = "nginx"
+            }
+          }
+        }]
+      }
+    }
+  }
+
+  depends_on = [helm_release.cert_manager]
+}
+
+# Let's Encrypt production issuer
+resource "kubernetes_manifest" "cluster_issuer_prod" {
+  manifest = {
+    apiVersion = "cert-manager.io/v1"
+    kind       = "ClusterIssuer"
+    metadata = {
+      name = "letsencrypt-prod"
+    }
+    spec = {
+      acme = {
+        server = "https://acme-v02.api.letsencrypt.org/directory"
+        email  = var.letsencrypt_email
+        privateKeySecretRef = {
+          name = "letsencrypt-prod"
+        }
+        solvers = [{
+          http01 = {
+            ingress = {
+              ingressClassName = "nginx"
+            }
+          }
+        }]
+      }
+    }
+  }
+
+  depends_on = [helm_release.cert_manager]
+}
+
+# ArgoCD with ClusterIP service and TLS ingress
+resource "helm_release" "argocd" {
+  name             = "argocd"
+  repository       = "https://argoproj.github.io/argo-helm"
+  chart            = "argo-cd"
+  namespace        = "argocd"
+  create_namespace = true
+  version          = "5.51.6"
+
+  depends_on = [
+    azurerm_kubernetes_cluster.aks,
+    helm_release.nginx_ingress,
+    helm_release.cert_manager,
+    kubernetes_manifest.cluster_issuer_staging,
+    kubernetes_manifest.cluster_issuer_prod,
+  ]
+
+  values = [
+    <<-EOT
+    server:
+      service:
+        type: ClusterIP
+      ingress:
+        enabled: true
+        ingressClassName: nginx
+        annotations:
+          cert-manager.io/cluster-issuer: letsencrypt-prod
+          nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+        hosts:
+          - ${var.argocd_hostname}
+        tls:
+          - secretName: argocd-server-tls
+            hosts:
+              - ${var.argocd_hostname}
+    configs:
+      params:
+        server.insecure: "true"
+      cm:
+        url: "https://${var.argocd_hostname}"
+        oidc.config: |
+          name: Azure Entra ID
+          issuer: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/v2.0
+          clientID: ${azuread_application.argocd.application_id}
+          clientSecret: $oidc.azure.clientSecret
+          requestedIDTokenClaims:
+            groups:
+              essential: true
+          requestedScopes:
+            - openid
+            - profile
+            - email
+      secret:
+        extra:
+          oidc.azure.clientSecret: "${azuread_application_password.argocd.value}"
+      rbac:
+        policy.default: role:readonly
+        policy.csv: |
+          p, role:admin, applications, *, */*, allow
+          p, role:admin, clusters, get, *, allow
+          p, role:admin, repositories, *, *, allow
+          p, role:readonly, applications, get, */*, allow
+          p, role:readonly, clusters, get, *, allow
+          g, ${azuread_group.aks_admins.object_id}, role:admin
+          g, ${azuread_group.aks_developers.object_id}, role:admin
+          g, ${azuread_group.aks_viewers.object_id}, role:readonly
+    EOT
+  ]
+
+  depends_on = [
+    azurerm_kubernetes_cluster.aks,
+    helm_release.nginx_ingress,
+    helm_release.cert_manager,
+    kubernetes_manifest.cluster_issuer_staging,
+    kubernetes_manifest.cluster_issuer_prod,
+    azuread_application_password.argocd,
+  ]
+}
+
+# Public IP for Teleport proxy — dedicated IP separate from NGINX ingress
+resource "azurerm_public_ip" "teleport" {
+  name                = "pip-teleport"
+  location            = data.azurerm_resource_group.main.location
+  resource_group_name = var.aks_node_resource_group
+  allocation_method   = "Static"
+  sku                 = "Standard"
+  tags                = var.tags
+}
+
+# Teleport Community Edition — self-hosted auth+proxy+kubernetes in standalone mode
+resource "helm_release" "teleport" {
+  name             = "teleport-cluster"
+  repository       = "https://charts.releases.teleport.dev"
+  chart            = "teleport-cluster"
+  namespace        = "teleport"
+  create_namespace = true
+
+  depends_on = [
+    azurerm_kubernetes_cluster.aks,
+    helm_release.cert_manager,
+  ]
+
+  values = [
+    <<-EOT
+    chartMode: standalone
+    clusterName: ${var.teleport_hostname}
+
+    # Persistent storage for auth server state (Azure Disk PVC)
+    persistence:
+      enabled: true
+      storageClassName: default
+      size: 10Gi
+
+    # Use cert-manager with existing letsencrypt-prod ClusterIssuer
+    certManager:
+      enabled: true
+      addCommonName: true
+      issuerName: letsencrypt-prod
+      issuerKind: ClusterIssuer
+
+    # LoadBalancer using pre-created public IP
+    service:
+      type: LoadBalancer
+      annotations:
+        service.beta.kubernetes.io/azure-pip-name: "pip-teleport"
+
+    # Enable Kubernetes access
+    roles: proxy,auth,kube
+    kubeClusterName: aks-cluster
+
+    # Configure OIDC authentication via Azure Entra ID
+    auth:
+      teleportConfig:
+        auth_service:
+          authentication:
+            type: oidc
+            second_factor: "off"
+    EOT
+  ]
+}
+
+# Cloudflare DNS records — created automatically after public IP is assigned
+resource "cloudflare_record" "argocd" {
+  zone_id = var.cloudflare_zone_id
+  name    = "argocd"
+  value   = azurerm_public_ip.nginx_ingress.ip_address
+  type    = "A"
+  proxied = false
+
+  depends_on = [azurerm_public_ip.nginx_ingress]
+}
+
+resource "cloudflare_record" "spinnaker" {
+  zone_id = var.cloudflare_zone_id
+  name    = "spinnaker"
+  value   = azurerm_public_ip.nginx_ingress.ip_address
+  type    = "A"
+  proxied = false
+
+  depends_on = [azurerm_public_ip.nginx_ingress]
+}
+
+resource "cloudflare_record" "teleport" {
+  zone_id = var.cloudflare_zone_id
+  name    = "teleport"
+  value   = azurerm_public_ip.teleport.ip_address
+  type    = "A"
+  proxied = false
+
+  depends_on = [azurerm_public_ip.teleport]
 }

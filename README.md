@@ -12,10 +12,13 @@ This Terraform configuration deploys a basic Azure network infrastructure with a
 - **AKS Cluster**:
   - Name: `aks-cluster`
   - Node count: 2
-  - VM size: Standard_B2s (2 vCPU, 4 GB RAM, Burstable)
+  - VM size: Standard_D4as_v7 (4 vCPU, 16 GB RAM)
+  - Total capacity: 8 vCPU, 32 GB RAM
   - Availability Zones: 1 and 2 (for high availability)
   - Network: Azure CNI
   - Service CIDR: 10.1.0.0/16
+  - Suitable for: Spinnaker and similar workloads
+- **ArgoCD**: Automatically installed for GitOps-based deployments
 
 ## Prerequisites
 
@@ -26,31 +29,37 @@ This Terraform configuration deploys a basic Azure network infrastructure with a
 
 ## Cost Estimate (East US Region)
 
-- **AKS Nodes (Standard_B2s)**: ~$0.0416/hour per node (~$60/month for 2 nodes)
+- **AKS Nodes (Standard_D4as_v7)**: ~$0.192/hour per node (~$138/month for 2 nodes)
 - **Load Balancer**: ~$0.025/hour (~$18/month)
-- **Total**: ~$0.108/hour or ~$78/month
+- **Total**: ~$0.409/hour or ~$295/month (~$9.12/day)
 
-*Note: Using Standard_B2s (burstable VMs) in East US provides the lowest cost option. These VMs are suitable for development/testing workloads with variable CPU usage.*
+*Note: Standard_D4as_v7 provides sufficient resources (8 vCPU, 32 GB RAM total) for running Spinnaker and similar continuous delivery platforms.*
 
 ## Deployment
 
-1. **Initialize Terraform**:
+1. **Set up remote state backend** (run once before first deploy):
+   ```powershell
+   .\scripts\setup-backend.ps1
+   ```
+   Copy the generated `storage_account_name` into the `backend "azurerm"` block in `main.tf`.
+
+2. **Initialize Terraform**:
    ```bash
    terraform init
    ```
 
-2. **Review the plan**:
+3. **Review the plan**:
    ```bash
    terraform plan
    ```
 
-3. **Apply the configuration**:
+4. **Apply the configuration**:
    ```bash
    terraform apply
    ```
    Type `yes` when prompted to confirm.
 
-4. **Wait for completion** (takes 5-10 minutes for AKS cluster creation)
+5. **Wait for completion** (takes 5-10 minutes for AKS cluster creation)
 
 ## Access AKS Cluster
 
@@ -80,6 +89,112 @@ kubectl cluster-info
 ```
 
 You should see 2 nodes in Ready state.
+
+## Access ArgoCD
+
+ArgoCD is automatically installed during cluster creation.
+
+### Get ArgoCD Admin Password
+
+```bash
+kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d && echo
+```
+
+### Access ArgoCD UI
+
+ArgoCD is exposed via LoadBalancer. Get the external IP:
+
+```bash
+kubectl get svc argocd-server -n argocd
+```
+
+Access ArgoCD at: `https://<EXTERNAL-IP>`
+- Username: `admin`
+- Password: (from command above)
+
+Or use port-forwarding:
+```bash
+kubectl port-forward svc/argocd-server -n argocd 8080:443
+# Access at: https://localhost:8080
+```
+
+## Deploy Spinnaker with ArgoCD
+
+Once ArgoCD is ready, deploy Spinnaker:
+
+### 1. Create Spinnaker Application manifest
+
+Create `spinnaker-app.yaml`:
+
+```yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: spinnaker
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://helmcharts.opsmx.com/
+    chart: spinnaker
+    targetRevision: 2.2.9
+    helm:
+      values: |
+        halyard:
+          spinnakerVersion: 1.32.0
+
+        clouddriver:
+          resources:
+            requests:
+              cpu: 500m
+              memory: 2Gi
+            limits:
+              cpu: 1000m
+              memory: 4Gi
+
+        orca:
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: 1000m
+              memory: 2Gi
+
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: spinnaker
+
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+    - CreateNamespace=true
+```
+
+### 2. Deploy Spinnaker
+
+```bash
+kubectl apply -f spinnaker-app.yaml
+```
+
+### 3. Monitor Deployment
+
+```bash
+# Watch ArgoCD sync
+kubectl get application -n argocd
+
+# Watch Spinnaker pods
+kubectl get pods -n spinnaker -w
+```
+
+### 4. Access Spinnaker UI
+
+```bash
+kubectl port-forward svc/spin-deck -n spinnaker 9000:9000
+# Access at: http://localhost:9000
+```
 
 ## Customization
 

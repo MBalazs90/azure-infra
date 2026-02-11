@@ -1,49 +1,30 @@
 variable "resource_group_name" {
-  description = "Name of the resource group"
+  description = "Name of the resource group (created by bootstrap)"
   type        = string
   default     = "rg-network"
 }
 
-variable "location" {
-  description = "Azure region for resources (East US is one of the cheapest)"
-  type        = string
-  default     = "East US"
-}
-
 variable "vnet_name" {
-  description = "Name of the virtual network"
+  description = "Name of the virtual network (created by bootstrap)"
   type        = string
   default     = "vnet-main"
 }
 
-variable "vnet_address_space" {
-  description = "Address space for the virtual network"
-  type        = string
-  default     = "10.0.0.0/16"
-}
-
 variable "subnet1_name" {
-  description = "Name of the first subnet"
+  description = "Name of the first subnet (created by bootstrap)"
   type        = string
   default     = "subnet-1"
 }
 
-variable "subnet1_address_prefix" {
-  description = "Address prefix for the first subnet"
+variable "aks_node_resource_group" {
+  description = "Name of the pre-created AKS node resource group (created by bootstrap)"
   type        = string
-  default     = "10.0.1.0/24"
+  default     = "rg-aks-nodes"
 }
 
-variable "subnet2_name" {
-  description = "Name of the second subnet"
+variable "aks_identity_id" {
+  description = "ID of the user-assigned managed identity for AKS (created by bootstrap)"
   type        = string
-  default     = "subnet-2"
-}
-
-variable "subnet2_address_prefix" {
-  description = "Address prefix for the second subnet"
-  type        = string
-  default     = "10.0.2.0/24"
 }
 
 variable "aks_cluster_name" {
@@ -65,7 +46,62 @@ variable "aks_node_count" {
 }
 
 variable "aks_vm_size" {
-  description = "VM size for AKS nodes (Standard_B2s is cheapest)"
+  description = "VM size for AKS nodes"
   type        = string
-  default     = "Standard_B2s"
+  default     = "Standard_D4as_v7"
+}
+
+variable "kubernetes_version" {
+  description = "Kubernetes version for the AKS cluster"
+  type        = string
+  default     = "1.30"
+}
+
+variable "argocd_hostname" {
+  description = "Public hostname for ArgoCD (e.g. argocd.yourdomain.dev) - must have a DNS A record pointing to the ingress public IP"
+  type        = string
+}
+
+variable "spinnaker_hostname" {
+  description = "Public hostname for Spinnaker UI (e.g. spinnaker.yourdomain.dev) - must have a DNS A record pointing to the ingress public IP"
+  type        = string
+}
+
+variable "letsencrypt_email" {
+  description = "Email address for Let's Encrypt certificate notifications"
+  type        = string
+}
+
+variable "admin_object_ids" {
+  description = "Entra ID object IDs of additional admin users to add to aks-admins group (find yours in Azure portal → Entra ID → Users → your user → Object ID)"
+  type        = list(string)
+  default     = []
+}
+
+variable "teleport_hostname" {
+  description = "Public hostname for Teleport proxy (e.g. teleport.bm-infra.dev)"
+  type        = string
+  default     = "teleport.bm-infra.dev"
+}
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token with Edit DNS permissions for bm-infra.dev"
+  type        = string
+  sensitive   = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for bm-infra.dev (found in Cloudflare dashboard Overview page)"
+  type        = string
+}
+
+variable "tags" {
+  description = "Tags to apply to all resources"
+  type        = map(string)
+  default = {
+    environment = "staging"
+    project     = "spinnaker-platform"
+    managed_by  = "terraform"
+    owner       = "platform-team"
+  }
 }
