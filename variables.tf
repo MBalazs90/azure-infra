@@ -1,0 +1,107 @@
+variable "resource_group_name" {
+  description = "Name of the resource group (created by bootstrap)"
+  type        = string
+  default     = "rg-network"
+}
+
+variable "vnet_name" {
+  description = "Name of the virtual network (created by bootstrap)"
+  type        = string
+  default     = "vnet-main"
+}
+
+variable "subnet1_name" {
+  description = "Name of the first subnet (created by bootstrap)"
+  type        = string
+  default     = "subnet-1"
+}
+
+variable "aks_node_resource_group" {
+  description = "Name of the pre-created AKS node resource group (created by bootstrap)"
+  type        = string
+  default     = "rg-aks-nodes"
+}
+
+variable "aks_identity_id" {
+  description = "ID of the user-assigned managed identity for AKS (created by bootstrap)"
+  type        = string
+}
+
+variable "aks_cluster_name" {
+  description = "Name of the AKS cluster"
+  type        = string
+  default     = "aks-cluster"
+}
+
+variable "aks_dns_prefix" {
+  description = "DNS prefix for the AKS cluster"
+  type        = string
+  default     = "aks-cluster"
+}
+
+variable "aks_node_count" {
+  description = "Number of nodes in the AKS cluster"
+  type        = number
+  default     = 2
+}
+
+variable "aks_vm_size" {
+  description = "VM size for AKS nodes"
+  type        = string
+  default     = "Standard_D4as_v7"
+}
+
+variable "kubernetes_version" {
+  description = "Kubernetes version for the AKS cluster"
+  type        = string
+  default     = "1.30"
+}
+
+variable "argocd_hostname" {
+  description = "Public hostname for ArgoCD (e.g. argocd.yourdomain.dev) - must have a DNS A record pointing to the ingress public IP"
+  type        = string
+}
+
+variable "spinnaker_hostname" {
+  description = "Public hostname for Spinnaker UI (e.g. spinnaker.yourdomain.dev) - must have a DNS A record pointing to the ingress public IP"
+  type        = string
+}
+
+variable "letsencrypt_email" {
+  description = "Email address for Let's Encrypt certificate notifications"
+  type        = string
+}
+
+variable "admin_object_ids" {
+  description = "Entra ID object IDs of additional admin users to add to aks-admins group (find yours in Azure portal → Entra ID → Users → your user → Object ID)"
+  type        = list(string)
+  default     = []
+}
+
+variable "teleport_hostname" {
+  description = "Public hostname for Teleport proxy (e.g. teleport.bm-infra.dev)"
+  type        = string
+  default     = "teleport.bm-infra.dev"
+}
+
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token with Edit DNS permissions for bm-infra.dev"
+  type        = string
+  sensitive   = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare Zone ID for bm-infra.dev (found in Cloudflare dashboard Overview page)"
+  type        = string
+}
+
+variable "tags" {
+  description = "Tags to apply to all resources"
+  type        = map(string)
+  default = {
+    environment = "staging"
+    project     = "spinnaker-platform"
+    managed_by  = "terraform"
+    owner       = "platform-team"
+  }
+}

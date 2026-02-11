@@ -1,0 +1,6 @@
+# Copy this file to terraform.tfvars and fill in the values
+# terraform.tfvars is gitignored - never commit it
+
+github_repo_url       = "https://github.com/your-org/your-repo"
+github_token          = "AXXXXXXXXXXXXXXXXXXXXXXXXX"  # From GitHub Settings > Actions > Runners
+runner_ssh_public_key = "ssh-ed25519 AAAA... github-runner"  # Content of ~/.ssh/azure-runner.pub
