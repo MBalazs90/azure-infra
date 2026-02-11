@@ -20,6 +20,8 @@ provider "azurerm" {
   features {}
 }
 
+data "azurerm_client_config" "current" {}
+
 resource "azurerm_resource_group" "main" {
   name     = var.resource_group_name
   location = var.location
@@ -178,5 +180,13 @@ resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
 resource "azurerm_role_assignment" "runner_managed_identity_operator" {
   scope                = azurerm_resource_group.main.id
   role_definition_name = "Managed Identity Operator"
+  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
+}
+
+# Storage Blob Data Contributor on Terraform state storage account
+# Required for terraform init to access remote state via AAD auth (no listKeys needed)
+resource "azurerm_role_assignment" "runner_state_storage" {
+  scope                = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/rg-terraform-state/providers/Microsoft.Storage/storageAccounts/tfstatew27h0c4b"
+  role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }

@@ -29,6 +29,7 @@ terraform {
     storage_account_name = "tfstatew27h0c4b"
     container_name       = "tfstate"
     key                  = "staging.terraform.tfstate"
+    use_azuread_auth     = true
   }
 }
 
