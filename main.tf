@@ -243,14 +243,6 @@ resource "helm_release" "argocd" {
   create_namespace = true
   version          = "5.51.6"
 
-  depends_on = [
-    azurerm_kubernetes_cluster.aks,
-    helm_release.nginx_ingress,
-    helm_release.cert_manager,
-    kubernetes_manifest.cluster_issuer_staging,
-    kubernetes_manifest.cluster_issuer_prod,
-  ]
-
   values = [
     <<-EOT
     server:

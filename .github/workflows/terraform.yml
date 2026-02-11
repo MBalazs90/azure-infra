@@ -15,6 +15,7 @@ jobs:
 
     env:
       ARM_USE_MSI: true  # Use managed identity for Azure auth (no secrets needed)
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
 
     steps:
       - name: Checkout code

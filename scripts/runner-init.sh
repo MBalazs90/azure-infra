@@ -13,6 +13,10 @@ apt-get update -y
 apt-get upgrade -y
 apt-get install -y curl unzip jq apt-transport-https ca-certificates gnupg lsb-release
 
+# Install Node.js 20 (required by GitHub Actions JS-based actions)
+curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+apt-get install -y nodejs
+
 # Install Azure CLI
 curl -sL https://aka.ms/InstallAzureCLIDeb | bash
 
