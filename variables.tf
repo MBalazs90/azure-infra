@@ -48,7 +48,7 @@ variable "aks_node_count" {
 variable "aks_vm_size" {
   description = "VM size for AKS nodes"
   type        = string
-  default     = "Standard_D4as_v7"
+  default     = "Standard_D4s_v3"
 }
 
 variable "kubernetes_version" {
