@@ -64,7 +64,7 @@ variable "github_repo_url" {
 }
 
 variable "github_token" {
-  description = "GitHub registration token or PAT for the Actions runner"
+  description = "GitHub PAT with Administration (read/write) permission on the repo — used to auto-fetch registration tokens at startup"
   type        = string
   sensitive   = true
 }

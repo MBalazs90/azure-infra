@@ -48,10 +48,23 @@ chown -R adminuser:adminuser /home/adminuser/actions-runner
 # Add adminuser to docker group
 usermod -aG docker adminuser
 
+# Use PAT to fetch a fresh short-lived registration token (avoids 1-hour expiry)
+OWNER_REPO=$(echo "$GITHUB_REPO_URL" | sed 's|https://github.com/||')
+REGISTRATION_TOKEN=$(curl -s -X POST \
+  -H "Authorization: Bearer $GITHUB_TOKEN" \
+  -H "Accept: application/vnd.github.v3+json" \
+  "https://api.github.com/repos/$OWNER_REPO/actions/runners/registration-token" \
+  | jq -r .token)
+
+if [ -z "$REGISTRATION_TOKEN" ] || [ "$REGISTRATION_TOKEN" = "null" ]; then
+  echo "ERROR: Failed to fetch GitHub runner registration token. Check PAT permissions." >&2
+  exit 1
+fi
+
 # Register and start the runner
 sudo -u adminuser ./config.sh \
   --url "$GITHUB_REPO_URL" \
-  --token "$GITHUB_TOKEN" \
+  --token "$REGISTRATION_TOKEN" \
   --name "$RUNNER_NAME" \
   --labels "azure,self-hosted,linux" \
   --unattended \
