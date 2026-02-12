@@ -55,7 +55,7 @@ output "teleport_oidc_connector" {
       name: azure
     spec:
       issuer_url: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/v2.0"
-      client_id: "${azuread_application.teleport.application_id}"
+      client_id: "${azuread_application.teleport.client_id}"
       client_secret: "${azuread_application_password.teleport.value}"
       redirect_url: "https://${var.teleport_hostname}/v1/webapi/oidc/callback"
       scope: ["openid", "email", "profile", "groups"]

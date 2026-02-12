@@ -65,7 +65,7 @@ resource "azuread_application" "teleport" {
 }
 
 resource "azuread_service_principal" "teleport" {
-  application_id               = azuread_application.teleport.application_id
+  client_id                    = azuread_application.teleport.client_id
   app_role_assignment_required = false
 }
 
@@ -105,7 +105,7 @@ resource "azuread_application" "argocd" {
 }
 
 resource "azuread_service_principal" "argocd" {
-  application_id               = azuread_application.argocd.application_id
+  client_id                    = azuread_application.argocd.client_id
   app_role_assignment_required = false
 }
 

@@ -117,11 +117,10 @@ resource "azurerm_kubernetes_cluster" "aks" {
   }
 
   network_profile {
-    network_plugin     = "azure"
-    network_policy     = "azure"
-    service_cidr       = "10.1.0.0/16"
-    dns_service_ip     = "10.1.0.10"
-    docker_bridge_cidr = "172.17.0.1/16"
+    network_plugin = "azure"
+    network_policy = "azure"
+    service_cidr   = "10.1.0.0/16"
+    dns_service_ip = "10.1.0.10"
   }
 
   azure_active_directory_role_based_access_control {
@@ -268,7 +267,7 @@ resource "helm_release" "argocd" {
         oidc.config: |
           name: Azure Entra ID
           issuer: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/v2.0
-          clientID: ${azuread_application.argocd.application_id}
+          clientID: ${azuread_application.argocd.client_id}
           clientSecret: $oidc.azure.clientSecret
           requestedIDTokenClaims:
             groups:
