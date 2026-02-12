@@ -58,3 +58,30 @@ jobs:
           TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+
+      - name: Debug Helm releases
+        if: failure()
+        run: |
+          az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
+          echo "=== Helm releases ==="
+          helm list -A
+          echo ""
+          echo "=== All pods ==="
+          kubectl get pods -A
+          echo ""
+          echo "=== Failed/pending pods ==="
+          kubectl get pods -A | grep -v Running | grep -v Completed || true
+          echo ""
+          echo "=== Events (warnings only) ==="
+          kubectl get events -A --field-selector type=Warning --sort-by='.lastTimestamp' | tail -50
+          echo ""
+          echo "=== Describe non-running pods ==="
+          for ns in ingress-nginx teleport argocd cert-manager; do
+            for pod in $(kubectl get pods -n $ns --no-headers 2>/dev/null | grep -v Running | grep -v Completed | awk '{print $1}'); do
+              echo "--- $ns/$pod ---"
+              kubectl describe pod $pod -n $ns | tail -30
+              echo ""
+              kubectl logs $pod -n $ns --tail=20 2>/dev/null || true
+              echo ""
+            done
+          done
