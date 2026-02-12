@@ -6,6 +6,10 @@ terraform {
       source  = "hashicorp/azurerm"
       version = "~> 3.0"
     }
+    azuread = {
+      source  = "hashicorp/azuread"
+      version = "~> 2.0"
+    }
   }
 
   backend "azurerm" {
@@ -19,6 +23,8 @@ terraform {
 provider "azurerm" {
   features {}
 }
+
+provider "azuread" {}
 
 data "azurerm_client_config" "current" {}
 
@@ -137,6 +143,29 @@ resource "azurerm_linux_virtual_machine" "runner" {
   }))
 }
 
+# Activate Azure AD directory roles (required before assignment)
+resource "azuread_directory_role" "application_administrator" {
+  template_id = "9b895d92-2cd3-44c7-9d02-a6ac2d5ea5c3"
+}
+
+resource "azuread_directory_role" "groups_administrator" {
+  template_id = "fdd7a751-b60b-444a-984c-02652fe8fa1c"
+}
+
+# Assign Application Administrator to runner MSI — required to create/manage
+# Azure AD app registrations, service principals, and credentials (teleport, argocd)
+resource "azuread_directory_role_assignment" "runner_application_admin" {
+  role_id             = azuread_directory_role.application_administrator.template_id
+  principal_object_id = azurerm_linux_virtual_machine.runner.identity[0].principal_id
+}
+
+# Assign Groups Administrator to runner MSI — required to create/manage
+# Azure AD security groups (aks-admins, aks-developers, aks-viewers)
+resource "azuread_directory_role_assignment" "runner_groups_admin" {
+  role_id             = azuread_directory_role.groups_administrator.template_id
+  principal_object_id = azurerm_linux_virtual_machine.runner.identity[0].principal_id
+}
+
 # User-assigned managed identity for AKS - pre-created so we can pre-assign
 # roles without needing User Access Administrator at deploy time
 resource "azurerm_user_assigned_identity" "aks" {
@@ -144,6 +173,22 @@ resource "azurerm_user_assigned_identity" "aks" {
   location            = azurerm_resource_group.main.location
   resource_group_name = azurerm_resource_group.main.name
   tags                = var.tags
+}
+
+# Pre-create the AKS node resource group so we can assign roles to the runner
+# AKS will use this existing resource group instead of creating its own
+resource "azurerm_resource_group" "aks_nodes" {
+  name     = var.aks_node_resource_group
+  location = var.location
+  tags     = var.tags
+}
+
+# Contributor on AKS node resource group — required for the runner to manage
+# resources (e.g. public IPs) that end up in the node resource group
+resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
+  scope                = azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }
 
 # Pre-assign Network Contributor to AKS identity on subnet1
