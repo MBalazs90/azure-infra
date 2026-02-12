@@ -131,11 +131,11 @@ resource "azurerm_kubernetes_cluster" "aks" {
   }
 }
 
-# Public IP for NGINX ingress - attach to AKS node resource group
+# Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
 resource "azurerm_public_ip" "nginx_ingress" {
   name                = "pip-nginx-ingress"
   location            = data.azurerm_resource_group.main.location
-  resource_group_name = var.aks_node_resource_group
+  resource_group_name = data.azurerm_resource_group.main.name
   allocation_method   = "Static"
   sku                 = "Standard"
   tags                = var.tags
@@ -159,6 +159,7 @@ resource "helm_release" "nginx_ingress" {
         type: LoadBalancer
         annotations:
           service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
+          service.beta.kubernetes.io/azure-pip-resource-group: "${data.azurerm_resource_group.main.name}"
       config:
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"
@@ -303,11 +304,11 @@ resource "helm_release" "argocd" {
   ]
 }
 
-# Public IP for Teleport proxy — dedicated IP separate from NGINX ingress
+# Public IP for Teleport proxy — in rg-network so runner can manage it without node RG access
 resource "azurerm_public_ip" "teleport" {
   name                = "pip-teleport"
   location            = data.azurerm_resource_group.main.location
-  resource_group_name = var.aks_node_resource_group
+  resource_group_name = data.azurerm_resource_group.main.name
   allocation_method   = "Static"
   sku                 = "Standard"
   tags                = var.tags
@@ -349,6 +350,7 @@ resource "helm_release" "teleport" {
       type: LoadBalancer
       annotations:
         service.beta.kubernetes.io/azure-pip-name: "pip-teleport"
+        service.beta.kubernetes.io/azure-pip-resource-group: "${data.azurerm_resource_group.main.name}"
 
     # Enable Kubernetes access
     roles: proxy,auth,kube

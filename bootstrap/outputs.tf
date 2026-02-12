@@ -33,11 +33,6 @@ output "runner_identity_principal_id" {
   value       = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }
 
-output "aks_node_resource_group" {
-  description = "Name of the pre-created AKS node resource group"
-  value       = azurerm_resource_group.aks_nodes.name
-}
-
 output "aks_identity_id" {
   description = "ID of the user-assigned managed identity for AKS"
   value       = azurerm_user_assigned_identity.aks.id

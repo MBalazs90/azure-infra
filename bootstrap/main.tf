@@ -137,13 +137,6 @@ resource "azurerm_linux_virtual_machine" "runner" {
   }))
 }
 
-# Pre-create AKS node resource group to avoid needing subscription-level permissions
-resource "azurerm_resource_group" "aks_nodes" {
-  name     = var.aks_node_resource_group
-  location = var.location
-  tags     = var.tags
-}
-
 # User-assigned managed identity for AKS - pre-created so we can pre-assign
 # roles without needing User Access Administrator at deploy time
 resource "azurerm_user_assigned_identity" "aks" {
@@ -164,13 +157,6 @@ resource "azurerm_role_assignment" "aks_network_contributor" {
 # Contributor on main resource group - create/manage AKS cluster resource
 resource "azurerm_role_assignment" "runner_contributor_main" {
   scope                = azurerm_resource_group.main.id
-  role_definition_name = "Contributor"
-  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
-}
-
-# Contributor on AKS node resource group - create node VMs, disks, LBs
-resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
-  scope                = azurerm_resource_group.aks_nodes.id
   role_definition_name = "Contributor"
   principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }
