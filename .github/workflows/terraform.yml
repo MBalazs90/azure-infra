@@ -62,6 +62,7 @@ jobs:
       - name: Debug Helm releases
         if: failure()
         run: |
+          az login --identity
           az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
           echo "=== Helm releases ==="
           helm list -A
