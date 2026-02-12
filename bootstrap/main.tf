@@ -175,21 +175,6 @@ resource "azurerm_user_assigned_identity" "aks" {
   tags                = var.tags
 }
 
-# Pre-create the AKS node resource group so we can assign roles to the runner
-# AKS will use this existing resource group instead of creating its own
-resource "azurerm_resource_group" "aks_nodes" {
-  name     = var.aks_node_resource_group
-  location = var.location
-  tags     = var.tags
-}
-
-# Contributor on AKS node resource group — required for the runner to manage
-# resources (e.g. public IPs) that end up in the node resource group
-resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
-  scope                = azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Contributor"
-  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
-}
 
 # Pre-assign Network Contributor to AKS identity on subnet1
 # Required for Azure CNI networking - avoids User Access Administrator on runner
