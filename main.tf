@@ -148,6 +148,7 @@ resource "helm_release" "nginx_ingress" {
   namespace        = "ingress-nginx"
   create_namespace = true
   version          = "4.8.3"
+  timeout          = 600
 
   depends_on = [azurerm_kubernetes_cluster.aks]
 
@@ -241,6 +242,7 @@ resource "helm_release" "argocd" {
   namespace        = "argocd"
   create_namespace = true
   version          = "5.51.6"
+  timeout          = 600
 
   values = [
     <<-EOT
@@ -320,6 +322,7 @@ resource "helm_release" "teleport" {
   chart            = "teleport-cluster"
   namespace        = "teleport"
   create_namespace = true
+  timeout          = 600
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
