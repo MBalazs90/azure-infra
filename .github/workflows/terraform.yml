@@ -90,6 +90,15 @@ jobs:
           echo "=== Service status ==="
           kubectl get svc -A | grep -E "LoadBalancer|EXTERNAL-IP"
           echo ""
+          echo "=== cert-manager certificates ==="
+          kubectl get certificates -A
+          echo ""
+          echo "=== cert-manager orders ==="
+          kubectl get orders -A
+          echo ""
+          echo "=== cert-manager challenges ==="
+          kubectl get challenges -A
+          echo ""
           echo "=== Describe non-running pods ==="
           for ns in ingress-nginx teleport argocd cert-manager; do
             for pod in $(kubectl get pods -n $ns --no-headers 2>/dev/null | grep -v Running | grep -v Completed | awk '{print $1}'); do

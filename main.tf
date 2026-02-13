@@ -222,14 +222,17 @@ resource "kubectl_manifest" "cluster_issuer_prod" {
         privateKeySecretRef:
           name: letsencrypt-prod
         solvers:
-          - http01:
-              ingress:
-                ingressClassName: nginx
           - dns01:
               cloudflare:
                 apiTokenSecretRef:
                   name: cloudflare-api-token
                   key: api-token
+            selector:
+              dnsNames:
+                - "${var.teleport_hostname}"
+          - http01:
+              ingress:
+                ingressClassName: nginx
   YAML
 
   depends_on = [helm_release.cert_manager]
