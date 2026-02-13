@@ -458,6 +458,40 @@ resource "kubectl_manifest" "teleport_node_agent" {
                   readOnly: true
                 - name: teleport-data
                   mountPath: /var/lib/teleport
+                - name: host-passwd
+                  mountPath: /etc/passwd
+                  readOnly: true
+                - name: host-shadow
+                  mountPath: /etc/shadow
+                  readOnly: true
+                - name: host-group
+                  mountPath: /etc/group
+                  readOnly: true
+                - name: host-bin
+                  mountPath: /bin
+                  readOnly: true
+                - name: host-sbin
+                  mountPath: /sbin
+                  readOnly: true
+                - name: host-usr-bin
+                  mountPath: /usr/bin
+                  readOnly: true
+                - name: host-usr-sbin
+                  mountPath: /usr/sbin
+                  readOnly: true
+                - name: host-lib
+                  mountPath: /lib
+                  readOnly: true
+                - name: host-usr-lib
+                  mountPath: /usr/lib
+                  readOnly: true
+                - name: host-lib64
+                  mountPath: /lib64
+                  readOnly: true
+                - name: host-home
+                  mountPath: /home
+                - name: host-root-home
+                  mountPath: /root
           volumes:
             - name: config
               configMap:
@@ -469,6 +503,42 @@ resource "kubectl_manifest" "teleport_node_agent" {
               hostPath:
                 path: /var/lib/teleport-node-agent
                 type: DirectoryOrCreate
+            - name: host-passwd
+              hostPath:
+                path: /etc/passwd
+            - name: host-shadow
+              hostPath:
+                path: /etc/shadow
+            - name: host-group
+              hostPath:
+                path: /etc/group
+            - name: host-bin
+              hostPath:
+                path: /bin
+            - name: host-sbin
+              hostPath:
+                path: /sbin
+            - name: host-usr-bin
+              hostPath:
+                path: /usr/bin
+            - name: host-usr-sbin
+              hostPath:
+                path: /usr/sbin
+            - name: host-lib
+              hostPath:
+                path: /lib
+            - name: host-usr-lib
+              hostPath:
+                path: /usr/lib
+            - name: host-lib64
+              hostPath:
+                path: /lib64
+            - name: host-home
+              hostPath:
+                path: /home
+            - name: host-root-home
+              hostPath:
+                path: /root
   YAML
 
   depends_on = [
