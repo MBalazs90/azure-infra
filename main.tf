@@ -130,16 +130,6 @@ resource "azurerm_kubernetes_cluster" "aks" {
   }
 }
 
-# Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
-resource "azurerm_public_ip" "nginx_ingress" {
-  name                = "pip-nginx-ingress"
-  location            = data.azurerm_resource_group.main.location
-  resource_group_name = data.azurerm_resource_group.main.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  tags                = var.tags
-}
-
 # NGINX Ingress Controller with public Azure Load Balancer
 resource "helm_release" "nginx_ingress" {
   name             = "nginx-ingress"
@@ -149,7 +139,6 @@ resource "helm_release" "nginx_ingress" {
   create_namespace = true
   version          = "4.8.3"
   timeout          = 600
-  force_update     = true # Temporarily force recreation to clear stale Azure NSG rules
 
   depends_on = [azurerm_kubernetes_cluster.aks]
 
@@ -158,9 +147,6 @@ resource "helm_release" "nginx_ingress" {
     controller:
       service:
         type: LoadBalancer
-        annotations:
-          service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
-          service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
       config:
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"
@@ -375,25 +361,31 @@ resource "helm_release" "teleport" {
   ]
 }
 
-# Cloudflare DNS records — created automatically after public IP is assigned
+# Read actual LB IP assigned by AKS for nginx ingress
+data "kubernetes_service" "nginx_ingress" {
+  metadata {
+    name      = "nginx-ingress-ingress-nginx-controller"
+    namespace = "ingress-nginx"
+  }
+
+  depends_on = [helm_release.nginx_ingress]
+}
+
+# Cloudflare DNS records — use actual LB IPs from Kubernetes services
 resource "cloudflare_record" "argocd" {
   zone_id = var.cloudflare_zone_id
   name    = "argocd"
-  value   = azurerm_public_ip.nginx_ingress.ip_address
+  value   = data.kubernetes_service.nginx_ingress.status[0].load_balancer[0].ingress[0].ip
   type    = "A"
   proxied = false
-
-  depends_on = [azurerm_public_ip.nginx_ingress]
 }
 
 resource "cloudflare_record" "spinnaker" {
   zone_id = var.cloudflare_zone_id
   name    = "spinnaker"
-  value   = azurerm_public_ip.nginx_ingress.ip_address
+  value   = data.kubernetes_service.nginx_ingress.status[0].load_balancer[0].ingress[0].ip
   type    = "A"
   proxied = false
-
-  depends_on = [azurerm_public_ip.nginx_ingress]
 }
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)

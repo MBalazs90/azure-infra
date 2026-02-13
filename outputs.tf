@@ -30,8 +30,8 @@ output "argocd_admin_password_command" {
 }
 
 output "ingress_public_ip" {
-  description = "Public IP of the NGINX ingress controller - create a DNS A record pointing your hostname to this IP"
-  value       = azurerm_public_ip.nginx_ingress.ip_address
+  description = "Public IP of the NGINX ingress controller"
+  value       = data.kubernetes_service.nginx_ingress.status[0].load_balancer[0].ingress[0].ip
 }
 
 output "entra_group_ids" {
