@@ -323,16 +323,6 @@ resource "helm_release" "argocd" {
   ]
 }
 
-# Public IP for Teleport proxy — in rg-network so runner can manage it without node RG access
-resource "azurerm_public_ip" "teleport" {
-  name                = "pip-teleport"
-  location            = data.azurerm_resource_group.main.location
-  resource_group_name = data.azurerm_resource_group.main.name
-  allocation_method   = "Static"
-  sku                 = "Standard"
-  tags                = var.tags
-}
-
 # Teleport Community Edition — self-hosted auth+proxy+kubernetes in standalone mode
 resource "helm_release" "teleport" {
   name             = "teleport-cluster"
@@ -368,9 +358,6 @@ resource "helm_release" "teleport" {
 
     service:
       type: LoadBalancer
-      annotations:
-        service.beta.kubernetes.io/azure-pip-name: "pip-teleport"
-        service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
 
     auth:
       teleportConfig:
@@ -405,12 +392,20 @@ resource "cloudflare_record" "spinnaker" {
   depends_on = [azurerm_public_ip.nginx_ingress]
 }
 
+# Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
+data "kubernetes_service" "teleport" {
+  metadata {
+    name      = "teleport-cluster"
+    namespace = "teleport"
+  }
+
+  depends_on = [helm_release.teleport]
+}
+
 resource "cloudflare_record" "teleport" {
   zone_id = var.cloudflare_zone_id
   name    = "teleport"
-  value   = azurerm_public_ip.teleport.ip_address
+  value   = data.kubernetes_service.teleport.status[0].load_balancer[0].ingress[0].ip
   type    = "A"
   proxied = false
-
-  depends_on = [azurerm_public_ip.teleport]
 }
