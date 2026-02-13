@@ -84,6 +84,13 @@ variable "teleport_hostname" {
   default     = "teleport.bm-infra.dev"
 }
 
+variable "teleport_node_token" {
+  description = "Join token for Teleport node agents"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "cloudflare_api_token" {
   description = "Cloudflare API token with Edit DNS permissions for bm-infra.dev"
   type        = string

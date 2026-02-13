@@ -46,6 +46,7 @@ jobs:
           TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
 
       - name: Terraform Apply
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -58,6 +59,7 @@ jobs:
           TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
 
       - name: Debug Helm releases
         if: failure()

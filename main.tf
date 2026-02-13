@@ -369,6 +369,79 @@ resource "helm_release" "teleport" {
   ]
 }
 
+# Teleport node agent — DaemonSet for SSH access to AKS nodes
+resource "kubernetes_secret" "teleport_node_token" {
+  metadata {
+    name      = "teleport-node-token"
+    namespace = "teleport"
+  }
+
+  data = {
+    auth-token = var.teleport_node_token
+  }
+
+  depends_on = [helm_release.teleport]
+}
+
+resource "kubectl_manifest" "teleport_node_agent" {
+  yaml_body = <<-YAML
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata:
+      name: teleport-node-agent
+      namespace: teleport
+      labels:
+        app: teleport-node-agent
+    spec:
+      selector:
+        matchLabels:
+          app: teleport-node-agent
+      template:
+        metadata:
+          labels:
+            app: teleport-node-agent
+        spec:
+          hostNetwork: true
+          hostPID: true
+          dnsPolicy: ClusterFirstWithHostNet
+          tolerations:
+            - operator: Exists
+          containers:
+            - name: teleport
+              image: public.ecr.aws/gravitational/teleport:16.4.3
+              args:
+                - start
+                - --roles=node
+                - --auth-server=teleport-cluster-auth.teleport.svc.cluster.local:3025
+                - --token=/etc/teleport-token/auth-token
+                - --nodename=$(NODE_NAME)
+                - --labels=env=staging
+              env:
+                - name: NODE_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: spec.nodeName
+              securityContext:
+                privileged: true
+              volumeMounts:
+                - name: token
+                  mountPath: /etc/teleport-token
+                  readOnly: true
+                - name: teleport-data
+                  mountPath: /var/lib/teleport
+          volumes:
+            - name: token
+              secret:
+                secretName: teleport-node-token
+            - name: teleport-data
+              hostPath:
+                path: /var/lib/teleport-node-agent
+                type: DirectoryOrCreate
+  YAML
+
+  depends_on = [helm_release.teleport, kubernetes_secret.teleport_node_token]
+}
+
 # Cloudflare DNS records
 resource "cloudflare_record" "argocd" {
   zone_id = var.cloudflare_zone_id
