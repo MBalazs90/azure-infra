@@ -383,6 +383,36 @@ resource "kubernetes_secret" "teleport_node_token" {
   depends_on = [helm_release.teleport]
 }
 
+resource "kubectl_manifest" "teleport_node_agent_config" {
+  yaml_body = <<-YAML
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: teleport-node-agent-config
+      namespace: teleport
+    data:
+      teleport.yaml: |
+        version: v3
+        teleport:
+          auth_server: teleport-cluster-auth.teleport.svc.cluster.local:3025
+          join_params:
+            token_name: /etc/teleport-token/auth-token
+            method: token
+          log:
+            severity: INFO
+        ssh_service:
+          enabled: true
+          labels:
+            env: staging
+        auth_service:
+          enabled: false
+        proxy_service:
+          enabled: false
+  YAML
+
+  depends_on = [helm_release.teleport]
+}
+
 resource "kubectl_manifest" "teleport_node_agent" {
   yaml_body = <<-YAML
     apiVersion: apps/v1
@@ -410,12 +440,8 @@ resource "kubectl_manifest" "teleport_node_agent" {
             - name: teleport
               image: public.ecr.aws/gravitational/teleport-distroless:16.4.3
               args:
-                - start
-                - --roles=node
-                - --auth-server=teleport-cluster-auth.teleport.svc.cluster.local:3025
-                - --token=/etc/teleport-token/auth-token
+                - --config=/etc/teleport/teleport.yaml
                 - --nodename=$(NODE_NAME)
-                - --labels=env=staging
               env:
                 - name: NODE_NAME
                   valueFrom:
@@ -424,12 +450,18 @@ resource "kubectl_manifest" "teleport_node_agent" {
               securityContext:
                 privileged: true
               volumeMounts:
+                - name: config
+                  mountPath: /etc/teleport
+                  readOnly: true
                 - name: token
                   mountPath: /etc/teleport-token
                   readOnly: true
                 - name: teleport-data
                   mountPath: /var/lib/teleport
           volumes:
+            - name: config
+              configMap:
+                name: teleport-node-agent-config
             - name: token
               secret:
                 secretName: teleport-node-token
@@ -439,7 +471,11 @@ resource "kubectl_manifest" "teleport_node_agent" {
                 type: DirectoryOrCreate
   YAML
 
-  depends_on = [helm_release.teleport, kubernetes_secret.teleport_node_token]
+  depends_on = [
+    helm_release.teleport,
+    kubernetes_secret.teleport_node_token,
+    kubectl_manifest.teleport_node_agent_config,
+  ]
 }
 
 # Cloudflare DNS records
