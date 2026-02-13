@@ -164,11 +164,6 @@ resource "helm_release" "nginx_ingress" {
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"
         use-proxy-protocol: "false"
-        # Return 444 (no response) for requests that don't match any ingress rule
-        server-snippet: |
-          location / {
-            return 444;
-          }
     EOT
   ]
 }
@@ -359,7 +354,9 @@ resource "helm_release" "teleport" {
         auth_service:
           authentication:
             type: oidc
-            second_factor: "off"
+            second_factor: webauthn
+            webauthn:
+              rp_id: ${var.teleport_hostname}
     EOT
   ]
 }
