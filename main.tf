@@ -149,6 +149,7 @@ resource "helm_release" "nginx_ingress" {
   create_namespace = true
   version          = "4.8.3"
   timeout          = 600
+  force_update     = true # Temporarily force recreation to clear stale Azure NSG rules
 
   depends_on = [azurerm_kubernetes_cluster.aks]
 
@@ -157,8 +158,6 @@ resource "helm_release" "nginx_ingress" {
     controller:
       service:
         type: LoadBalancer
-        loadBalancerSourceRanges:
-          - "0.0.0.0/0"
         annotations:
           service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
           service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
