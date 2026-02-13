@@ -408,7 +408,7 @@ resource "kubectl_manifest" "teleport_node_agent" {
             - operator: Exists
           containers:
             - name: teleport
-              image: public.ecr.aws/gravitational/teleport:16.4.3
+              image: public.ecr.aws/gravitational/teleport-distroless:16.4.3
               args:
                 - start
                 - --roles=node
