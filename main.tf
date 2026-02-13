@@ -439,7 +439,9 @@ resource "kubectl_manifest" "teleport_node_agent" {
           containers:
             - name: teleport
               image: public.ecr.aws/gravitational/teleport-distroless:16.4.3
+              command: ["/usr/local/bin/teleport"]
               args:
+                - start
                 - --config=/etc/teleport/teleport.yaml
                 - --nodename=$(NODE_NAME)
               env:
