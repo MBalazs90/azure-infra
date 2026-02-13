@@ -62,13 +62,21 @@ jobs:
       - name: Debug Helm releases
         if: failure()
         run: |
+          set +e
           az login --identity
-          az aks install-cli 2>/dev/null || true
-          export PATH=$PATH:/usr/local/bin
+
+          # Install kubectl and kubelogin to ~/bin (no sudo needed)
+          mkdir -p ~/bin
+          curl -sL "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o ~/bin/kubectl && chmod +x ~/bin/kubectl
+          curl -sL https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip -o /tmp/kubelogin.zip && unzip -o /tmp/kubelogin.zip -d /tmp/kubelogin && cp /tmp/kubelogin/bin/linux_amd64/kubelogin ~/bin/
+          curl -sL https://get.helm.sh/helm-v3.14.0-linux-amd64.tar.gz | tar xz -C /tmp && cp /tmp/linux-amd64/helm ~/bin/
+          export PATH=~/bin:$PATH
+
           az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
           kubelogin convert-kubeconfig -l msi
+
           echo "=== Helm releases ==="
-          helm list -A || echo "(helm not available)"
+          helm list -A
           echo ""
           echo "=== All pods ==="
           kubectl get pods -A
@@ -78,6 +86,9 @@ jobs:
           echo ""
           echo "=== Events (warnings only) ==="
           kubectl get events -A --field-selector type=Warning --sort-by='.lastTimestamp' | tail -50
+          echo ""
+          echo "=== Service status ==="
+          kubectl get svc -A | grep -E "LoadBalancer|EXTERNAL-IP"
           echo ""
           echo "=== Describe non-running pods ==="
           for ns in ingress-nginx teleport argocd cert-manager; do
