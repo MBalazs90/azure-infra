@@ -31,7 +31,7 @@ output "argocd_admin_password_command" {
 
 output "ingress_public_ip" {
   description = "Public IP of the NGINX ingress controller"
-  value       = data.kubernetes_service.nginx_ingress.status[0].load_balancer[0].ingress[0].ip
+  value       = azurerm_public_ip.nginx_ingress.ip_address
 }
 
 output "entra_group_ids" {
