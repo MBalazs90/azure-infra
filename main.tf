@@ -159,7 +159,7 @@ resource "helm_release" "nginx_ingress" {
         type: LoadBalancer
         annotations:
           service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
-          service.beta.kubernetes.io/azure-pip-resource-group: "${data.azurerm_resource_group.main.name}"
+          service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
       config:
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"
@@ -347,7 +347,7 @@ resource "helm_release" "teleport" {
       type: LoadBalancer
       annotations:
         service.beta.kubernetes.io/azure-pip-name: "pip-teleport"
-        service.beta.kubernetes.io/azure-pip-resource-group: "${data.azurerm_resource_group.main.name}"
+        service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
 
     auth:
       teleportConfig:
