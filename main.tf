@@ -157,6 +157,7 @@ resource "helm_release" "nginx_ingress" {
     controller:
       service:
         type: LoadBalancer
+        loadBalancerSourceRanges: ${jsonencode(var.allowed_ips)}
         annotations:
           service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
           service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
@@ -358,6 +359,8 @@ resource "helm_release" "teleport" {
 
     service:
       type: LoadBalancer
+      spec:
+        loadBalancerSourceRanges: ${jsonencode(var.allowed_ips)}
 
     auth:
       teleportConfig:
