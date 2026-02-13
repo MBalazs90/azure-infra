@@ -362,7 +362,7 @@ resource "helm_release" "teleport" {
         auth_service:
           authentication:
             type: oidc
-            second_factor: webauthn
+            second_factor: "on"
             webauthn:
               rp_id: ${var.teleport_hostname}
     EOT
