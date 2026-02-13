@@ -386,7 +386,7 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   type_handler_version         = "1.0"
   auto_upgrade_minor_version   = true
 
-  protected_settings = jsonencode({
+  settings = jsonencode({
     script = join("\n", [
       "#!/bin/bash",
       "set -euo pipefail",
