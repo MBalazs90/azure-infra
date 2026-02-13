@@ -209,8 +209,8 @@ resource "kubectl_manifest" "cluster_issuer_staging" {
   depends_on = [helm_release.cert_manager]
 }
 
-# Let's Encrypt production issuer — supports both HTTP-01 (via nginx) and DNS-01 (via Cloudflare)
-# Services behind nginx ingress use HTTP-01; services with their own LB (teleport) use DNS-01
+# Let's Encrypt production issuer — DNS-01 via Cloudflare for all certificates
+# (HTTP-01 won't work because nginx whitelist-source-range blocks Let's Encrypt validators)
 resource "kubectl_manifest" "cluster_issuer_prod" {
   yaml_body = <<-YAML
     apiVersion: cert-manager.io/v1
@@ -229,12 +229,6 @@ resource "kubectl_manifest" "cluster_issuer_prod" {
                 apiTokenSecretRef:
                   name: cloudflare-api-token
                   key: api-token
-            selector:
-              dnsNames:
-                - "${var.teleport_hostname}"
-          - http01:
-              ingress:
-                ingressClassName: nginx
   YAML
 
   depends_on = [helm_release.cert_manager]
