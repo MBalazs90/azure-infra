@@ -59,6 +59,33 @@ jobs:
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
 
+      - name: Diagnose nginx LB
+        if: always()
+        run: |
+          set +e
+          az login --identity
+          mkdir -p ~/bin
+          curl -sL "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o ~/bin/kubectl && chmod +x ~/bin/kubectl
+          curl -sL https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip -o /tmp/kubelogin.zip && unzip -o /tmp/kubelogin.zip -d /tmp/kubelogin && cp /tmp/kubelogin/bin/linux_amd64/kubelogin ~/bin/
+          export PATH=~/bin:$PATH
+          az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
+          kubelogin convert-kubeconfig -l msi
+
+          echo "=== nginx service spec ==="
+          kubectl get svc -n ingress-nginx nginx-ingress-ingress-nginx-controller -o yaml | grep -A20 "spec:"
+          echo ""
+          echo "=== nginx service loadBalancerSourceRanges ==="
+          kubectl get svc -n ingress-nginx nginx-ingress-ingress-nginx-controller -o jsonpath='{.spec.loadBalancerSourceRanges}' && echo ""
+          echo ""
+          echo "=== AKS node resource group NSG rules ==="
+          NODE_RG=$(az aks show --resource-group rg-network --name aks-cluster --query nodeResourceGroup -o tsv)
+          echo "Node RG: $NODE_RG"
+          az network nsg list --resource-group "$NODE_RG" -o table
+          for nsg in $(az network nsg list --resource-group "$NODE_RG" --query "[].name" -o tsv); do
+            echo "--- NSG: $nsg ---"
+            az network nsg rule list --resource-group "$NODE_RG" --nsg-name "$nsg" -o table
+          done
+
       - name: Debug Helm releases
         if: failure()
         run: |
