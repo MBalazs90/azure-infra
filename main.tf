@@ -157,7 +157,6 @@ resource "helm_release" "nginx_ingress" {
     controller:
       service:
         type: LoadBalancer
-        loadBalancerSourceRanges: ${jsonencode(var.allowed_ips)}
         annotations:
           service.beta.kubernetes.io/azure-pip-name: "pip-nginx-ingress"
           service.beta.kubernetes.io/azure-load-balancer-resource-group: "${data.azurerm_resource_group.main.name}"
@@ -165,6 +164,7 @@ resource "helm_release" "nginx_ingress" {
         use-forwarded-headers: "true"
         compute-full-forwarded-for: "true"
         use-proxy-protocol: "false"
+        whitelist-source-range: "${join(",", var.allowed_ips)}"
     EOT
   ]
 }
