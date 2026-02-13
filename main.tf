@@ -376,44 +376,56 @@ data "azurerm_resources" "aks_vmss" {
   depends_on          = [azurerm_kubernetes_cluster.aks]
 }
 
-# Teleport node agent — installed directly on AKS node VMs via Custom Script Extension
+# Teleport node agent — installed directly on AKS node VMs via RunCommand extension
+# (CustomScript can't be used — AKS already occupies that handler slot)
 resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   name                         = "teleport-node-agent"
   virtual_machine_scale_set_id = data.azurerm_resources.aks_vmss.resources[0].id
-  publisher                    = "Microsoft.Azure.Extensions"
-  type                         = "CustomScript"
-  type_handler_version         = "2.1"
+  publisher                    = "Microsoft.CPlat.Core"
+  type                         = "RunCommandLinux"
+  type_handler_version         = "1.0"
   auto_upgrade_minor_version   = true
 
+  settings = jsonencode({
+    source = {
+      script = <<-SCRIPT
+        #!/bin/bash
+        set -euo pipefail
+        TELEPORT_VERSION="16.4.3"
+        echo -n "$TELEPORT_TOKEN" > /etc/teleport-token
+        chmod 600 /etc/teleport-token
+        curl -sL https://goteleport.com/static/install.sh | bash -s $TELEPORT_VERSION
+        cat > /etc/teleport.yaml <<EOF
+        version: v3
+        teleport:
+          proxy_server: ${var.teleport_hostname}:443
+          join_params:
+            token_name: /etc/teleport-token
+            method: token
+          log:
+            severity: INFO
+        ssh_service:
+          enabled: true
+          labels:
+            env: staging
+        auth_service:
+          enabled: false
+        proxy_service:
+          enabled: false
+        EOF
+        systemctl enable teleport
+        systemctl restart teleport
+      SCRIPT
+    }
+  })
+
   protected_settings = jsonencode({
-    commandToExecute = <<-SCRIPT
-      #!/bin/bash
-      set -euo pipefail
-      TELEPORT_VERSION="16.4.3"
-      echo -n "${var.teleport_node_token}" > /etc/teleport-token
-      chmod 600 /etc/teleport-token
-      curl -sL https://goteleport.com/static/install.sh | bash -s $TELEPORT_VERSION
-      cat > /etc/teleport.yaml <<EOF
-      version: v3
-      teleport:
-        proxy_server: ${var.teleport_hostname}:443
-        join_params:
-          token_name: /etc/teleport-token
-          method: token
-        log:
-          severity: INFO
-      ssh_service:
-        enabled: true
-        labels:
-          env: staging
-      auth_service:
-        enabled: false
-      proxy_service:
-        enabled: false
-      EOF
-      systemctl enable teleport
-      systemctl restart teleport
-    SCRIPT
+    protectedParameters = [
+      {
+        name  = "TELEPORT_TOKEN"
+        value = var.teleport_node_token
+      }
+    ]
   })
 
   depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport]
