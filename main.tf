@@ -387,7 +387,7 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   auto_upgrade_minor_version   = true
 
   settings = jsonencode({
-    script = [
+    script = join("\n", [
       "#!/bin/bash",
       "set -euo pipefail",
       "TELEPORT_VERSION=\"16.4.3\"",
@@ -414,7 +414,7 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
       "TELEPORTEOF",
       "systemctl enable teleport",
       "systemctl restart teleport"
-    ]
+    ])
   })
 
   protected_settings = jsonencode({
