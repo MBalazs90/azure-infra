@@ -355,7 +355,7 @@ resource "helm_release" "teleport" {
     service:
       type: LoadBalancer
       spec:
-        loadBalancerSourceRanges: ${jsonencode(var.allowed_ips)}
+        loadBalancerSourceRanges: ${jsonencode(concat(var.allowed_ips, [data.azurerm_subnet.subnet1.address_prefixes[0]]))}
 
     auth:
       teleportConfig:
@@ -369,185 +369,54 @@ resource "helm_release" "teleport" {
   ]
 }
 
-# Teleport node agent — DaemonSet for SSH access to AKS nodes
-resource "kubernetes_secret" "teleport_node_token" {
-  metadata {
-    name      = "teleport-node-token"
-    namespace = "teleport"
-  }
-
-  data = {
-    auth-token = var.teleport_node_token
-  }
-
-  depends_on = [helm_release.teleport]
+# Look up AKS-managed VMSS in node resource group
+data "azurerm_resources" "aks_vmss" {
+  resource_group_name = var.aks_node_resource_group
+  type                = "Microsoft.Compute/virtualMachineScaleSets"
+  depends_on          = [azurerm_kubernetes_cluster.aks]
 }
 
-resource "kubectl_manifest" "teleport_node_agent_config" {
-  yaml_body = <<-YAML
-    apiVersion: v1
-    kind: ConfigMap
-    metadata:
-      name: teleport-node-agent-config
-      namespace: teleport
-    data:
-      teleport.yaml: |
-        version: v3
-        teleport:
-          auth_server: teleport-cluster-auth.teleport.svc.cluster.local:3025
-          join_params:
-            token_name: /etc/teleport-token/auth-token
-            method: token
-          log:
-            severity: INFO
-        ssh_service:
-          enabled: true
-          labels:
-            env: staging
-        auth_service:
-          enabled: false
-        proxy_service:
-          enabled: false
-  YAML
+# Teleport node agent — installed directly on AKS node VMs via Custom Script Extension
+resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
+  name                         = "teleport-node-agent"
+  virtual_machine_scale_set_id = data.azurerm_resources.aks_vmss.resources[0].id
+  publisher                    = "Microsoft.Azure.Extensions"
+  type                         = "CustomScript"
+  type_handler_version         = "2.1"
+  auto_upgrade_minor_version   = true
 
-  depends_on = [helm_release.teleport]
-}
+  protected_settings = jsonencode({
+    commandToExecute = <<-SCRIPT
+      #!/bin/bash
+      set -euo pipefail
+      TELEPORT_VERSION="16.4.3"
+      echo -n "${var.teleport_node_token}" > /etc/teleport-token
+      chmod 600 /etc/teleport-token
+      curl -sL https://goteleport.com/static/install.sh | bash -s $TELEPORT_VERSION
+      cat > /etc/teleport.yaml <<EOF
+      version: v3
+      teleport:
+        proxy_server: ${var.teleport_hostname}:443
+        join_params:
+          token_name: /etc/teleport-token
+          method: token
+        log:
+          severity: INFO
+      ssh_service:
+        enabled: true
+        labels:
+          env: staging
+      auth_service:
+        enabled: false
+      proxy_service:
+        enabled: false
+      EOF
+      systemctl enable teleport
+      systemctl restart teleport
+    SCRIPT
+  })
 
-resource "kubectl_manifest" "teleport_node_agent" {
-  yaml_body = <<-YAML
-    apiVersion: apps/v1
-    kind: DaemonSet
-    metadata:
-      name: teleport-node-agent
-      namespace: teleport
-      labels:
-        app: teleport-node-agent
-    spec:
-      selector:
-        matchLabels:
-          app: teleport-node-agent
-      template:
-        metadata:
-          labels:
-            app: teleport-node-agent
-        spec:
-          hostNetwork: true
-          hostPID: true
-          dnsPolicy: ClusterFirstWithHostNet
-          tolerations:
-            - operator: Exists
-          containers:
-            - name: teleport
-              image: public.ecr.aws/gravitational/teleport-distroless:16.4.3
-              command: ["/usr/local/bin/teleport"]
-              args:
-                - start
-                - --config=/etc/teleport/teleport.yaml
-                - --nodename=$(NODE_NAME)
-              env:
-                - name: NODE_NAME
-                  valueFrom:
-                    fieldRef:
-                      fieldPath: spec.nodeName
-              securityContext:
-                privileged: true
-              volumeMounts:
-                - name: config
-                  mountPath: /etc/teleport
-                  readOnly: true
-                - name: token
-                  mountPath: /etc/teleport-token
-                  readOnly: true
-                - name: teleport-data
-                  mountPath: /var/lib/teleport
-                - name: host-passwd
-                  mountPath: /etc/passwd
-                  readOnly: true
-                - name: host-shadow
-                  mountPath: /etc/shadow
-                  readOnly: true
-                - name: host-group
-                  mountPath: /etc/group
-                  readOnly: true
-                - name: host-bin
-                  mountPath: /bin
-                  readOnly: true
-                - name: host-sbin
-                  mountPath: /sbin
-                  readOnly: true
-                - name: host-usr-bin
-                  mountPath: /usr/bin
-                  readOnly: true
-                - name: host-usr-sbin
-                  mountPath: /usr/sbin
-                  readOnly: true
-                - name: host-lib
-                  mountPath: /lib
-                  readOnly: true
-                - name: host-usr-lib
-                  mountPath: /usr/lib
-                  readOnly: true
-                - name: host-lib64
-                  mountPath: /lib64
-                  readOnly: true
-                - name: host-home
-                  mountPath: /home
-                - name: host-root-home
-                  mountPath: /root
-          volumes:
-            - name: config
-              configMap:
-                name: teleport-node-agent-config
-            - name: token
-              secret:
-                secretName: teleport-node-token
-            - name: teleport-data
-              hostPath:
-                path: /var/lib/teleport-node-agent
-                type: DirectoryOrCreate
-            - name: host-passwd
-              hostPath:
-                path: /etc/passwd
-            - name: host-shadow
-              hostPath:
-                path: /etc/shadow
-            - name: host-group
-              hostPath:
-                path: /etc/group
-            - name: host-bin
-              hostPath:
-                path: /bin
-            - name: host-sbin
-              hostPath:
-                path: /sbin
-            - name: host-usr-bin
-              hostPath:
-                path: /usr/bin
-            - name: host-usr-sbin
-              hostPath:
-                path: /usr/sbin
-            - name: host-lib
-              hostPath:
-                path: /lib
-            - name: host-usr-lib
-              hostPath:
-                path: /usr/lib
-            - name: host-lib64
-              hostPath:
-                path: /lib64
-            - name: host-home
-              hostPath:
-                path: /home
-            - name: host-root-home
-              hostPath:
-                path: /root
-  YAML
-
-  depends_on = [
-    helm_release.teleport,
-    kubernetes_secret.teleport_node_token,
-    kubectl_manifest.teleport_node_agent_config,
-  ]
+  depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport]
 }
 
 # Cloudflare DNS records

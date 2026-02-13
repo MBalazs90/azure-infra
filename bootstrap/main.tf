@@ -214,3 +214,28 @@ resource "azurerm_role_assignment" "runner_state_storage" {
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }
+
+# Pre-create node resource group so we can assign roles before AKS uses it
+resource "azurerm_resource_group" "aks_nodes" {
+  name     = var.aks_node_resource_group
+  location = azurerm_resource_group.main.location
+  tags     = var.tags
+
+  lifecycle {
+    ignore_changes = [managed_by, tags]
+  }
+}
+
+# Runner needs Contributor on node RG to manage VMSS extensions
+resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
+  scope                = azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
+}
+
+# AKS identity needs Contributor on node RG (normally auto-granted when AKS creates the RG)
+resource "azurerm_role_assignment" "aks_contributor_aks_nodes" {
+  scope                = azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+}
