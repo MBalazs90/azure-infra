@@ -63,9 +63,12 @@ jobs:
         if: failure()
         run: |
           az login --identity
+          az aks install-cli 2>/dev/null || true
+          export PATH=$PATH:/usr/local/bin
           az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
+          kubelogin convert-kubeconfig -l msi
           echo "=== Helm releases ==="
-          helm list -A
+          helm list -A || echo "(helm not available)"
           echo ""
           echo "=== All pods ==="
           kubectl get pods -A

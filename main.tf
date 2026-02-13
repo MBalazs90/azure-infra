@@ -322,7 +322,7 @@ resource "helm_release" "teleport" {
   chart            = "teleport-cluster"
   namespace        = "teleport"
   create_namespace = true
-  version          = "17.0.0"
+  version          = "16.4.3"
   timeout          = 600
 
   depends_on = [
