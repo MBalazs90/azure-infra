@@ -184,6 +184,14 @@ resource "azurerm_role_assignment" "aks_network_contributor" {
   principal_id         = azurerm_user_assigned_identity.aks.principal_id
 }
 
+# Contributor on main RG for AKS identity — required for cloud-controller-manager
+# to create LoadBalancers and use pre-created public IPs (pip-nginx-ingress, pip-teleport)
+resource "azurerm_role_assignment" "aks_contributor_main_rg" {
+  scope                = azurerm_resource_group.main.id
+  role_definition_name = "Contributor"
+  principal_id         = azurerm_user_assigned_identity.aks.principal_id
+}
+
 # Contributor on main resource group - create/manage AKS cluster resource
 resource "azurerm_role_assignment" "runner_contributor_main" {
   scope                = azurerm_resource_group.main.id

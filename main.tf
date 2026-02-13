@@ -93,15 +93,15 @@ data "azurerm_subnet" "subnet1" {
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
-  name                      = var.aks_cluster_name
-  location                  = data.azurerm_resource_group.main.location
-  resource_group_name       = data.azurerm_resource_group.main.name
-  dns_prefix                = var.aks_dns_prefix
-  kubernetes_version        = var.kubernetes_version
-  private_cluster_enabled   = true
-  private_dns_zone_id       = "System"
-  node_resource_group       = var.aks_node_resource_group
-  tags                      = var.tags
+  name                    = var.aks_cluster_name
+  location                = data.azurerm_resource_group.main.location
+  resource_group_name     = data.azurerm_resource_group.main.name
+  dns_prefix              = var.aks_dns_prefix
+  kubernetes_version      = var.kubernetes_version
+  private_cluster_enabled = true
+  private_dns_zone_id     = "System"
+  node_resource_group     = var.aks_node_resource_group
+  tags                    = var.tags
 
   default_node_pool {
     name           = "default"
@@ -322,43 +322,38 @@ resource "helm_release" "teleport" {
   chart            = "teleport-cluster"
   namespace        = "teleport"
   create_namespace = true
+  version          = "17.0.0"
   timeout          = 600
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
     helm_release.cert_manager,
+    kubectl_manifest.cluster_issuer_prod,
   ]
 
   values = [
     <<-EOT
     chartMode: standalone
     clusterName: ${var.teleport_hostname}
+    kubeClusterName: aks-cluster
 
-    # Persistent storage for auth server state (Azure Disk PVC)
     persistence:
       enabled: true
-      storageClassName: default
-      size: 10Gi
+      volumeSize: 10Gi
 
-    # Use cert-manager with existing letsencrypt-prod ClusterIssuer
-    certManager:
-      enabled: true
-      addCommonName: true
-      issuerName: letsencrypt-prod
-      issuerKind: ClusterIssuer
+    highAvailability:
+      certManager:
+        enabled: true
+        addCommonName: true
+        issuerName: letsencrypt-prod
+        issuerKind: ClusterIssuer
 
-    # LoadBalancer using pre-created public IP
     service:
       type: LoadBalancer
       annotations:
         service.beta.kubernetes.io/azure-pip-name: "pip-teleport"
         service.beta.kubernetes.io/azure-pip-resource-group: "${data.azurerm_resource_group.main.name}"
 
-    # Enable Kubernetes access
-    roles: proxy,auth,kube
-    kubeClusterName: aks-cluster
-
-    # Configure OIDC authentication via Azure Entra ID
     auth:
       teleportConfig:
         auth_service:
