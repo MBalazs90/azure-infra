@@ -387,36 +387,34 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   auto_upgrade_minor_version   = true
 
   settings = jsonencode({
-    source = {
-      script = <<-SCRIPT
-        #!/bin/bash
-        set -euo pipefail
-        TELEPORT_VERSION="16.4.3"
-        echo -n "$TELEPORT_TOKEN" > /etc/teleport-token
-        chmod 600 /etc/teleport-token
-        curl -sL https://goteleport.com/static/install.sh | bash -s $TELEPORT_VERSION
-        cat > /etc/teleport.yaml <<EOF
-        version: v3
-        teleport:
-          proxy_server: ${var.teleport_hostname}:443
-          join_params:
-            token_name: /etc/teleport-token
-            method: token
-          log:
-            severity: INFO
-        ssh_service:
-          enabled: true
-          labels:
-            env: staging
-        auth_service:
-          enabled: false
-        proxy_service:
-          enabled: false
-        EOF
-        systemctl enable teleport
-        systemctl restart teleport
-      SCRIPT
-    }
+    script = [
+      "#!/bin/bash",
+      "set -euo pipefail",
+      "TELEPORT_VERSION=\"16.4.3\"",
+      "echo -n \"$TELEPORT_TOKEN\" > /etc/teleport-token",
+      "chmod 600 /etc/teleport-token",
+      "curl -sL https://goteleport.com/static/install.sh | bash -s $TELEPORT_VERSION",
+      "cat > /etc/teleport.yaml <<'TELEPORTEOF'",
+      "version: v3",
+      "teleport:",
+      "  proxy_server: ${var.teleport_hostname}:443",
+      "  join_params:",
+      "    token_name: /etc/teleport-token",
+      "    method: token",
+      "  log:",
+      "    severity: INFO",
+      "ssh_service:",
+      "  enabled: true",
+      "  labels:",
+      "    env: staging",
+      "auth_service:",
+      "  enabled: false",
+      "proxy_service:",
+      "  enabled: false",
+      "TELEPORTEOF",
+      "systemctl enable teleport",
+      "systemctl restart teleport"
+    ]
   })
 
   protected_settings = jsonencode({
