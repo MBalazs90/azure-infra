@@ -574,11 +574,21 @@ resource "kubectl_manifest" "spinnaker" {
                           firstName: givenName
                           lastName: surname
                           username: userPrincipalName
+                      redirectUrl: https://${var.spinnaker_hostname}
                     cors:
                       allowedOriginsPattern: https://${var.spinnaker_hostname}
+                    spring:
+                      session:
+                        store-type: redis
+                      redis:
+                        host: spinnaker-redis-master
+                        port: 6379
                     server:
                       servlet:
                         context-path: /gate
+                        session:
+                          cookie:
+                            same-site: lax
                       tomcat:
                         protocolHeader: X-Forwarded-Proto
                         remoteIpHeader: X-Forwarded-For
