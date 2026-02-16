@@ -192,9 +192,9 @@ resource "azurerm_role_assignment" "aks_contributor_main_rg" {
   principal_id         = azurerm_user_assigned_identity.aks.principal_id
 }
 
-# Contributor on main resource group - create/manage AKS cluster resource
-resource "azurerm_role_assignment" "runner_contributor_main" {
-  scope                = azurerm_resource_group.main.id
+# Contributor on subscription - create/manage AKS and resources in AKS-managed node RG
+resource "azurerm_role_assignment" "runner_contributor_subscription" {
+  scope                = "/subscriptions/${data.azurerm_client_config.current.subscription_id}"
   role_definition_name = "Contributor"
   principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
 }
@@ -213,29 +213,4 @@ resource "azurerm_role_assignment" "runner_state_storage" {
   scope                = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/rg-terraform-state/providers/Microsoft.Storage/storageAccounts/tfstatew27h0c4b"
   role_definition_name = "Storage Blob Data Contributor"
   principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
-}
-
-# Pre-create node resource group so we can assign roles before AKS uses it
-resource "azurerm_resource_group" "aks_nodes" {
-  name     = var.aks_node_resource_group
-  location = azurerm_resource_group.main.location
-  tags     = var.tags
-
-  lifecycle {
-    ignore_changes = [managed_by, tags]
-  }
-}
-
-# Runner needs Contributor on node RG to manage VMSS extensions
-resource "azurerm_role_assignment" "runner_contributor_aks_nodes" {
-  scope                = azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Contributor"
-  principal_id         = azurerm_linux_virtual_machine.runner.identity[0].principal_id
-}
-
-# AKS identity needs Contributor on node RG (normally auto-granted when AKS creates the RG)
-resource "azurerm_role_assignment" "aks_contributor_aks_nodes" {
-  scope                = azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Contributor"
-  principal_id         = azurerm_user_assigned_identity.aks.principal_id
 }

@@ -69,12 +69,6 @@ variable "github_token" {
   sensitive   = true
 }
 
-variable "aks_node_resource_group" {
-  description = "Name of the pre-created AKS node resource group"
-  type        = string
-  default     = "rg-aks-nodes"
-}
-
 variable "tags" {
   description = "Tags to apply to all resources"
   type        = map(string)
