@@ -380,7 +380,7 @@ resource "null_resource" "teleport_setup" {
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command = <<-EOT
+    command     = <<-EOT
       set -euo pipefail
 
       # Authenticate and get kubeconfig
@@ -461,7 +461,7 @@ resource "null_resource" "vmss_update_instances" {
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command = <<-EOT
+    command     = <<-EOT
       set -euo pipefail
 
       az login --identity --allow-no-subscriptions
@@ -509,11 +509,24 @@ resource "kubectl_manifest" "spinnaker_halyard_config" {
       namespace: spinnaker
     data:
       config.sh: |
+        $HAL_COMMAND config security authn oauth2 edit \
+          --client-id ${azuread_application.spinnaker.client_id} \
+          --client-secret '${azuread_application_password.spinnaker.value}' \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
+          --user-info-uri https://graph.microsoft.com/oidc/userinfo \
+          --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
+          --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
+          --scope openid,email,profile \
+          --user-info-mapping-email userPrincipalName \
+          --user-info-mapping-first-name givenName \
+          --user-info-mapping-last-name surname \
+          --user-info-mapping-username userPrincipalName
         $HAL_COMMAND config security authn oauth2 enable
         $HAL_COMMAND config security ui edit \
           --override-base-url https://${var.spinnaker_hostname}
         $HAL_COMMAND config security api edit \
-          --override-base-url https://${var.spinnaker_hostname}/gate
+          --override-base-url https://${var.spinnaker_hostname}/gate \
+          --cors-access-pattern https://${var.spinnaker_hostname}
   YAML
 
   depends_on = [kubectl_manifest.spinnaker]
@@ -561,7 +574,11 @@ resource "kubectl_manifest" "spinnaker" {
                           firstName: givenName
                           lastName: surname
                           username: userPrincipalName
+                    cors:
+                      allowedOriginsPattern: https://${var.spinnaker_hostname}
                     server:
+                      servlet:
+                        context-path: /gate
                       tomcat:
                         protocolHeader: X-Forwarded-Proto
                         remoteIpHeader: X-Forwarded-For
@@ -612,13 +629,6 @@ resource "kubectl_manifest" "spinnaker_ingress" {
         - host: ${var.spinnaker_hostname}
           http:
             paths:
-              - path: /gate
-                pathType: Prefix
-                backend:
-                  service:
-                    name: spin-gate
-                    port:
-                      number: 8084
               - path: /
                 pathType: Prefix
                 backend:
@@ -631,39 +641,110 @@ resource "kubectl_manifest" "spinnaker_ingress" {
   depends_on = [kubectl_manifest.spinnaker]
 }
 
-# Patch Igor deployment to fix Java module access error on Java 17+
-resource "null_resource" "spinnaker_igor_patch" {
+resource "kubectl_manifest" "spinnaker_gate_ingress" {
+  yaml_body = <<-YAML
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: spinnaker-gate
+      namespace: spinnaker
+      annotations:
+        nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    spec:
+      ingressClassName: nginx
+      tls:
+        - secretName: spinnaker-tls
+          hosts:
+            - ${var.spinnaker_hostname}
+      rules:
+        - host: ${var.spinnaker_hostname}
+          http:
+            paths:
+              - path: /gate
+                pathType: Prefix
+                backend:
+                  service:
+                    name: spin-gate
+                    port:
+                      number: 8084
+  YAML
+
+  depends_on = [kubectl_manifest.spinnaker]
+}
+
+# Apply Halyard config and patch Spinnaker deployments
+resource "null_resource" "spinnaker_patches" {
   triggers = {
-    spinnaker_app_id = kubectl_manifest.spinnaker.id
+    spinnaker_app_id  = kubectl_manifest.spinnaker.id
+    halyard_config_id = kubectl_manifest.spinnaker_halyard_config.id
   }
 
   provisioner "local-exec" {
     interpreter = ["/bin/bash", "-c"]
-    command = <<-EOT
+    command     = <<-EOT
       set -euo pipefail
 
       az login --identity --allow-no-subscriptions
       az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
 
-      # Wait for Igor deployment to exist (created by Halyard install job)
-      for i in $(seq 1 60); do
-        if kubectl get deployment spin-igor -n spinnaker &>/dev/null; then
-          break
+      # Wait for Halyard install job to complete (initial deploy)
+      echo "Waiting for Halyard install job..."
+      for i in $(seq 1 90); do
+        if kubectl get job spinnaker-install-using-hal -n spinnaker &>/dev/null; then
+          kubectl wait --for=condition=complete job/spinnaker-install-using-hal -n spinnaker --timeout=60s && break
         fi
-        echo "Waiting for spin-igor deployment... ($i/60)"
+        echo "Waiting for install job to appear... ($i/90)"
         sleep 10
       done
 
-      # Patch JAVA_OPTS to add --add-opens flag
+      # Wait for Halyard pod to be running
+      echo "Waiting for Halyard pod..."
+      HAL_POD="spinnaker-spinnaker-halyard-0"
+      kubectl wait --for=condition=Ready pod/$HAL_POD -n spinnaker --timeout=300s
+
+      # Re-apply Halyard config (OAuth2, CORS, base URLs) to pick up any changes
+      kubectl exec -n spinnaker "$HAL_POD" -- bash -c '
+        HAL_COMMAND="hal --daemon-endpoint http://localhost:8064"
+        $HAL_COMMAND config security authn oauth2 edit \
+          --client-id ${azuread_application.spinnaker.client_id} \
+          --client-secret '"'"'${azuread_application_password.spinnaker.value}'"'"' \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
+          --user-info-uri https://graph.microsoft.com/oidc/userinfo \
+          --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
+          --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
+          --scope openid,email,profile \
+          --user-info-mapping-email userPrincipalName \
+          --user-info-mapping-first-name givenName \
+          --user-info-mapping-last-name surname \
+          --user-info-mapping-username userPrincipalName
+        $HAL_COMMAND config security authn oauth2 enable
+        $HAL_COMMAND config security ui edit \
+          --override-base-url https://${var.spinnaker_hostname}
+        $HAL_COMMAND config security api edit \
+          --override-base-url https://${var.spinnaker_hostname}/gate \
+          --cors-access-pattern https://${var.spinnaker_hostname}
+        $HAL_COMMAND deploy apply
+      '
+
+      # Wait for Gate and Igor deployments to roll out
+      echo "Waiting for Gate rollout..."
+      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=300s || true
+      echo "Waiting for Igor rollout..."
+      kubectl rollout status deployment/spin-igor -n spinnaker --timeout=300s || true
+
+      # Patch Igor JAVA_OPTS to fix Java module access error on Java 17+
       kubectl -n spinnaker set env deployment/spin-igor \
         JAVA_OPTS="-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
-
-      # Wait for rollout
       kubectl rollout status deployment/spin-igor -n spinnaker --timeout=120s || true
+
+      # Patch Gate readiness probe for context-path /gate
+      kubectl -n spinnaker patch deployment spin-gate --type=json \
+        -p='[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/exec/command","value":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]}]'
+      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=120s || true
     EOT
   }
 
-  depends_on = [kubectl_manifest.spinnaker]
+  depends_on = [kubectl_manifest.spinnaker, kubectl_manifest.spinnaker_halyard_config]
 }
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
