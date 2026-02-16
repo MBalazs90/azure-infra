@@ -519,6 +519,7 @@ resource "kubectl_manifest" "spinnaker" {
               spinnakerVersion: 1.32.0
               additionalScripts:
                 enabled: true
+                create: true
                 data:
                   configure_oauth.sh: |
                     $HAL_COMMAND config security authn oauth2 enable
