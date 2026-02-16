@@ -499,6 +499,26 @@ resource "cloudflare_record" "spinnaker" {
   proxied = false
 }
 
+# Halyard additional scripts configmap for Spinnaker OAuth2 setup
+resource "kubectl_manifest" "spinnaker_halyard_config" {
+  yaml_body = <<-YAML
+    apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: my-halyard-config
+      namespace: spinnaker
+    data:
+      config.sh: |
+        $HAL_COMMAND config security authn oauth2 enable
+        $HAL_COMMAND config security ui edit \
+          --override-base-url https://${var.spinnaker_hostname}
+        $HAL_COMMAND config security api edit \
+          --override-base-url https://${var.spinnaker_hostname}/gate
+  YAML
+
+  depends_on = [kubectl_manifest.spinnaker]
+}
+
 # Spinnaker deployed via ArgoCD Application
 resource "kubectl_manifest" "spinnaker" {
   yaml_body = <<-YAML
@@ -521,14 +541,7 @@ resource "kubectl_manifest" "spinnaker" {
                 enabled: true
                 configMapName: my-halyard-config
                 configMapKey: config.sh
-                create: true
-                data:
-                  config.sh: |
-                    $HAL_COMMAND config security authn oauth2 enable
-                    $HAL_COMMAND config security ui edit \
-                      --override-base-url https://${var.spinnaker_hostname}
-                    $HAL_COMMAND config security api edit \
-                      --override-base-url https://${var.spinnaker_hostname}/gate
+                create: false
               additionalProfileConfigMaps:
                 data:
                   gate-local.yml: |
