@@ -26,6 +26,10 @@ terraform {
       source  = "gavinbunney/kubectl"
       version = "~> 1.14"
     }
+    null = {
+      source  = "hashicorp/null"
+      version = "~> 3.0"
+    }
   }
 
   backend "azurerm" {
@@ -361,12 +365,41 @@ resource "helm_release" "teleport" {
       teleportConfig:
         auth_service:
           authentication:
-            type: oidc
+            type: local
             second_factor: "on"
             webauthn:
               rp_id: ${var.teleport_hostname}
     EOT
   ]
+}
+
+resource "null_resource" "teleport_setup" {
+  triggers = {
+    teleport_release_id = helm_release.teleport.id
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -euo pipefail
+
+      # Authenticate and get kubeconfig
+      az login --identity --allow-no-subscriptions
+      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
+
+      # Wait for teleport-cluster-auth deployment to be ready
+      kubectl rollout status deploy/teleport-cluster-auth -n teleport --timeout=300s
+
+      # Create node join token (ignore error if already exists)
+      kubectl exec -n teleport deploy/teleport-cluster-auth -- \
+        tctl tokens add --type=node --value='${var.teleport_node_token}' --ttl=87600h || true
+
+      # Create admin user (ignore error if already exists)
+      kubectl exec -n teleport deploy/teleport-cluster-auth -- \
+        tctl users add admin --roles=access,editor --logins=root,azureuser || true
+    EOT
+  }
+
+  depends_on = [helm_release.teleport]
 }
 
 # Look up AKS-managed VMSS in node resource group
@@ -418,6 +451,33 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   })
 
   depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport]
+}
+
+resource "null_resource" "vmss_update_instances" {
+  triggers = {
+    extension_settings = azurerm_virtual_machine_scale_set_extension.teleport_node.settings
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      set -euo pipefail
+
+      az login --identity --allow-no-subscriptions
+
+      # Get VMSS name and resource group
+      VMSS_ID="${data.azurerm_resources.aks_vmss.resources[0].id}"
+      RG=$(echo "$VMSS_ID" | grep -oP '(?i)resourceGroups/\K[^/]+')
+      VMSS_NAME=$(echo "$VMSS_ID" | grep -oP '(?i)virtualMachineScaleSets/\K[^/]+')
+
+      # Get all instance IDs
+      INSTANCE_IDS=$(az vmss list-instances -g "$RG" -n "$VMSS_NAME" --query "[].instanceId" -o tsv)
+
+      # Update all instances to apply the extension
+      az vmss update-instances -g "$RG" -n "$VMSS_NAME" --instance-ids $INSTANCE_IDS
+    EOT
+  }
+
+  depends_on = [azurerm_virtual_machine_scale_set_extension.teleport_node]
 }
 
 # Cloudflare DNS records
