@@ -499,6 +499,119 @@ resource "cloudflare_record" "spinnaker" {
   proxied = false
 }
 
+# Spinnaker deployed via ArgoCD Application
+resource "kubectl_manifest" "spinnaker" {
+  yaml_body = <<-YAML
+    apiVersion: argoproj.io/v1alpha1
+    kind: Application
+    metadata:
+      name: spinnaker
+      namespace: argocd
+    spec:
+      project: default
+      source:
+        repoURL: https://helmcharts.opsmx.com
+        chart: spinnaker
+        targetRevision: 2.2.7
+        helm:
+          valuesObject:
+            halyard:
+              spinnakerVersion: 1.32.0
+              additionalScripts:
+                enabled: false
+            redis:
+              image:
+                registry: docker.io
+                repository: bitnami/redis
+                tag: latest
+            ingress:
+              enabled: false
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: spinnaker
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+  YAML
+
+  depends_on = [
+    helm_release.argocd,
+    helm_release.nginx_ingress,
+    helm_release.cert_manager,
+    kubectl_manifest.cluster_issuer_prod,
+  ]
+}
+
+resource "kubectl_manifest" "spinnaker_ingress" {
+  yaml_body = <<-YAML
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: spinnaker-deck
+      namespace: spinnaker
+      annotations:
+        cert-manager.io/cluster-issuer: letsencrypt-prod
+        nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    spec:
+      ingressClassName: nginx
+      tls:
+        - secretName: spinnaker-tls
+          hosts:
+            - ${var.spinnaker_hostname}
+      rules:
+        - host: ${var.spinnaker_hostname}
+          http:
+            paths:
+              - path: /
+                pathType: Prefix
+                backend:
+                  service:
+                    name: spin-deck
+                    port:
+                      number: 9000
+  YAML
+
+  depends_on = [kubectl_manifest.spinnaker]
+}
+
+# Patch Igor deployment to fix Java module access error on Java 17+
+resource "null_resource" "spinnaker_igor_patch" {
+  triggers = {
+    spinnaker_app_id = kubectl_manifest.spinnaker.id
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command = <<-EOT
+      set -euo pipefail
+
+      az login --identity --allow-no-subscriptions
+      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
+
+      # Wait for Igor deployment to exist (created by Halyard install job)
+      for i in $(seq 1 60); do
+        if kubectl get deployment spin-igor -n spinnaker &>/dev/null; then
+          break
+        fi
+        echo "Waiting for spin-igor deployment... ($i/60)"
+        sleep 10
+      done
+
+      # Patch JAVA_OPTS to add --add-opens flag
+      kubectl -n spinnaker set env deployment/spin-igor \
+        JAVA_OPTS="-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
+
+      # Wait for rollout
+      kubectl rollout status deployment/spin-igor -n spinnaker --timeout=120s || true
+    EOT
+  }
+
+  depends_on = [kubectl_manifest.spinnaker]
+}
+
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
 data "kubernetes_service" "teleport" {
   metadata {
