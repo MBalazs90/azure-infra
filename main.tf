@@ -387,7 +387,7 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
   auto_upgrade_minor_version   = true
 
   settings = jsonencode({
-    script = join("\n", [
+    script = base64encode(join("\n", [
       "#!/bin/bash",
       "set -euo pipefail",
       "TELEPORT_VERSION=\"16.4.3\"",
@@ -414,7 +414,7 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
       "TELEPORTEOF",
       "systemctl enable teleport",
       "systemctl restart teleport",
-    ])
+    ]))
   })
 
   depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport]
