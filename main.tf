@@ -687,6 +687,7 @@ resource "null_resource" "spinnaker_patches" {
   triggers = {
     spinnaker_app_id  = kubectl_manifest.spinnaker.id
     halyard_config_id = kubectl_manifest.spinnaker_halyard_config.id
+    config_version    = "2" # bump to force re-apply halyard config
   }
 
   provisioner "local-exec" {
