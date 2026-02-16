@@ -379,6 +379,7 @@ resource "null_resource" "teleport_setup" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
     command = <<-EOT
       set -euo pipefail
 
@@ -459,6 +460,7 @@ resource "null_resource" "vmss_update_instances" {
   }
 
   provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
     command = <<-EOT
       set -euo pipefail
 
