@@ -115,6 +115,46 @@ resource "azuread_application_password" "argocd" {
 }
 
 # ------------------------------------------------------------
+# App Registration: Spinnaker OIDC
+# ------------------------------------------------------------
+
+resource "azuread_application" "spinnaker" {
+  display_name            = "spinnaker"
+  group_membership_claims = ["SecurityGroup"]
+
+  web {
+    redirect_uris = ["https://${var.spinnaker_hostname}/gate/login"]
+  }
+
+  optional_claims {
+    id_token {
+      name = "groups"
+    }
+    access_token {
+      name = "groups"
+    }
+  }
+
+  required_resource_access {
+    resource_app_id = "00000003-0000-0000-c000-000000000000" # Microsoft Graph
+    resource_access {
+      id   = "e1fe6dd8-ba31-4d61-89e7-88639da4683d" # User.Read (delegated)
+      type = "Scope"
+    }
+  }
+}
+
+resource "azuread_service_principal" "spinnaker" {
+  client_id                    = azuread_application.spinnaker.client_id
+  app_role_assignment_required = false
+}
+
+resource "azuread_application_password" "spinnaker" {
+  display_name          = "spinnaker-client-secret"
+  application_object_id = azuread_application.spinnaker.object_id
+}
+
+# ------------------------------------------------------------
 # Kubernetes RBAC — ClusterRoles + Bindings
 # ------------------------------------------------------------
 

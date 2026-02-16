@@ -518,7 +518,38 @@ resource "kubectl_manifest" "spinnaker" {
             halyard:
               spinnakerVersion: 1.32.0
               additionalScripts:
-                enabled: false
+                enabled: true
+                data:
+                  configure_oauth.sh: |
+                    $HAL_COMMAND config security authn oauth2 enable
+                    $HAL_COMMAND config security ui edit \
+                      --override-base-url https://${var.spinnaker_hostname}
+                    $HAL_COMMAND config security api edit \
+                      --override-base-url https://${var.spinnaker_hostname}/gate
+              additionalProfileConfigMaps:
+                data:
+                  gate-local.yml: |
+                    security:
+                      oauth2:
+                        enabled: true
+                        client:
+                          clientId: ${azuread_application.spinnaker.client_id}
+                          clientSecret: ${azuread_application_password.spinnaker.value}
+                          accessTokenUri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token
+                          userAuthorizationUri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize
+                          scope: openid email profile
+                        resource:
+                          userInfoUri: https://graph.microsoft.com/oidc/userinfo
+                        userInfoMapping:
+                          email: userPrincipalName
+                          firstName: givenName
+                          lastName: surname
+                          username: userPrincipalName
+                    server:
+                      tomcat:
+                        protocolHeader: X-Forwarded-Proto
+                        remoteIpHeader: X-Forwarded-For
+                        internalProxies: ".*"
             redis:
               image:
                 registry: docker.io
@@ -565,6 +596,13 @@ resource "kubectl_manifest" "spinnaker_ingress" {
         - host: ${var.spinnaker_hostname}
           http:
             paths:
+              - path: /gate
+                pathType: Prefix
+                backend:
+                  service:
+                    name: spin-gate
+                    port:
+                      number: 8084
               - path: /
                 pathType: Prefix
                 backend:
