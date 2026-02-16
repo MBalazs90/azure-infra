@@ -575,6 +575,7 @@ resource "kubectl_manifest" "spinnaker" {
                           lastName: surname
                           username: userPrincipalName
                       redirectUrl: https://${var.spinnaker_hostname}
+                      redirectHostPattern: .*
                     cors:
                       allowedOriginsPattern: https://${var.spinnaker_hostname}
                     spring:
@@ -687,7 +688,7 @@ resource "null_resource" "spinnaker_patches" {
   triggers = {
     spinnaker_app_id  = kubectl_manifest.spinnaker.id
     halyard_config_id = kubectl_manifest.spinnaker_halyard_config.id
-    config_version    = "2" # bump to force re-apply halyard config
+    config_version    = "3" # bump to force re-apply halyard config
   }
 
   provisioner "local-exec" {
