@@ -519,9 +519,11 @@ resource "kubectl_manifest" "spinnaker" {
               spinnakerVersion: 1.32.0
               additionalScripts:
                 enabled: true
+                configMapName: my-halyard-config
+                configMapKey: config.sh
                 create: true
                 data:
-                  configure_oauth.sh: |
+                  config.sh: |
                     $HAL_COMMAND config security authn oauth2 enable
                     $HAL_COMMAND config security ui edit \
                       --override-base-url https://${var.spinnaker_hostname}
