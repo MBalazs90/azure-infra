@@ -727,6 +727,12 @@ resource "null_resource" "spinnakerservice" {
       # Delete all spinnaker validating webhooks to avoid 405/502 from halyard sidecar
       echo "Removing spinnaker admission webhooks..."
       kubectl get validatingwebhookconfiguration -o name 2>/dev/null | grep -i spinnaker | xargs -r kubectl delete --ignore-not-found || true
+
+      # Clean up leftover Bitnami Redis StatefulSets/PVCs from old Helm chart
+      echo "Cleaning up leftover Redis resources..."
+      kubectl delete statefulset spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete pvc -l app.kubernetes.io/name=redis -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete svc spinnaker-redis-headless spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
       sleep 5
 
       echo "Applying SpinnakerService..."
