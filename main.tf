@@ -830,7 +830,7 @@ resource "null_resource" "gate_diagnostics" {
 
         echo ""
         echo "=== Test: curl /auth/logout (check redirect location) ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- curl -sS -o /dev/null -D- -w '\n%{http_code}\n' http://localhost:8084/gate/auth/logout 2>/dev/null | head -20 || echo "curl failed"
+        kubectl exec -n spinnaker "$GATE_POD" -- curl -sS -o /dev/null -D- http://localhost:8084/gate/auth/logout 2>/dev/null | head -20 || echo "curl failed"
 
         echo ""
         echo "=== Deck settings.js (gateUrl + auth) ==="
