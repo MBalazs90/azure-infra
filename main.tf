@@ -773,20 +773,34 @@ resource "null_resource" "spinnaker_patches" {
       az login --identity --allow-no-subscriptions
       az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
 
-      # Wait for Halyard install job to complete (initial deploy)
-      echo "Waiting for Halyard install job..."
-      for i in $(seq 1 90); do
+      # Delete old install job so we detect the NEW one from ArgoCD sync
+      echo "Deleting stale install job (if any)..."
+      kubectl delete job spinnaker-install-using-hal -n spinnaker --ignore-not-found
+
+      # Wait for ArgoCD to sync and the new install job to appear and complete
+      echo "Waiting for new install job from ArgoCD sync..."
+      for i in $(seq 1 120); do
         if kubectl get job spinnaker-install-using-hal -n spinnaker &>/dev/null; then
-          kubectl wait --for=condition=complete job/spinnaker-install-using-hal -n spinnaker --timeout=60s && break
+          echo "Install job found, waiting for completion..."
+          kubectl wait --for=condition=complete job/spinnaker-install-using-hal -n spinnaker --timeout=600s && break
         fi
-        echo "Waiting for install job to appear... ($i/90)"
+        echo "Waiting for install job to appear... ($i/120)"
         sleep 10
       done
 
-      # Wait for Halyard pod to be running
-      echo "Waiting for Halyard pod..."
+      # Wait for Halyard pod to be fully ready (handles pod recreation during ArgoCD sync)
       HAL_POD="spinnaker-spinnaker-halyard-0"
-      kubectl wait --for=condition=Ready pod/$HAL_POD -n spinnaker --timeout=300s
+      echo "Waiting for Halyard pod to be fully ready..."
+      for i in $(seq 1 60); do
+        PHASE=$(kubectl get pod "$HAL_POD" -n spinnaker -o jsonpath='{.status.phase}' 2>/dev/null || echo "NotFound")
+        READY=$(kubectl get pod "$HAL_POD" -n spinnaker -o jsonpath='{.status.containerStatuses[?(@.name=="halyard")].ready}' 2>/dev/null || echo "false")
+        if [ "$PHASE" = "Running" ] && [ "$READY" = "true" ]; then
+          echo "Halyard pod is ready!"
+          break
+        fi
+        echo "Halyard pod: phase=$PHASE ready=$READY ($i/60)"
+        sleep 10
+      done
 
       # Write gate-local.yml directly into Halyard profiles (ConfigMap may be stale on disk)
       echo '${base64encode(local.gate_local_yml)}' | base64 -d | \
