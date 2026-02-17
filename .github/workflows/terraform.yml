@@ -136,8 +136,20 @@ jobs:
           kubectl logs -n spinnaker -l cluster=spin-deck --tail=30 2>/dev/null || true
           echo ""
           echo "=== Describe non-running pods ==="
+          echo "=== Clouddriver pod logs (last 80) ==="
+          kubectl logs -n spinnaker -l cluster=spin-clouddriver --tail=80 2>/dev/null || true
+          echo ""
+          echo "=== Rosco pod logs (last 40) ==="
+          kubectl logs -n spinnaker -l cluster=spin-rosco --tail=40 2>/dev/null || true
+          echo ""
+          echo "=== Halyard pod logs (last 80) ==="
+          kubectl logs -n spinnaker spinnaker-spinnaker-halyard-0 --tail=80 2>/dev/null || true
+          echo ""
           echo "=== Spinnaker Operator logs ==="
           kubectl logs -n spinnaker-operator -l name=spinnaker-operator -c spinnaker-operator --tail=50 2>/dev/null || true
+          echo ""
+          echo "=== Halyard sidecar logs (operator pod) ==="
+          kubectl logs -n spinnaker-operator -l name=spinnaker-operator -c halyard --tail=80 2>/dev/null || true
           echo ""
           for ns in ingress-nginx teleport argocd cert-manager spinnaker-operator; do
             for pod in $(kubectl get pods -n $ns --no-headers 2>/dev/null | grep -v Running | grep -v Completed | awk '{print $1}'); do
