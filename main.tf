@@ -702,6 +702,10 @@ resource "kubectl_manifest" "spinnaker_gate_ingress" {
       annotations:
         nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
         nginx.ingress.kubernetes.io/proxy-buffer-size: "8k"
+        nginx.ingress.kubernetes.io/server-snippet: |
+          location = /gate/auth/loggedOut {
+            return 302 https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}/;
+          }
     spec:
       ingressClassName: nginx
       tls:
