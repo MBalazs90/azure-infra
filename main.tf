@@ -810,7 +810,7 @@ resource "null_resource" "spinnakerservice" {
       echo "Injecting Gate env vars (Redis + OAuth2 + Session fix)..."
       kubectl set env deployment/spin-gate -n spinnaker \
         REDIS_CONNECTION="$REDIS_URL" \
-        SPRING_SESSION_REDIS_CONFIGURE_ACTION=none \
+        SPRING_SESSION_STORE_TYPE=none \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI="https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys" \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI= \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE="name" \
