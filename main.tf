@@ -557,7 +557,7 @@ resource "kubectl_manifest" "spinnaker_halyard_config" {
         $HAL_COMMAND config security authn oauth2 edit \
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '${azuread_application_password.spinnaker.value}' \
-          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
           --provider azure \
           --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
@@ -813,7 +813,7 @@ resource "null_resource" "spinnaker_patches" {
         $HAL_COMMAND config security authn oauth2 edit \
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '"'"'${azuread_application_password.spinnaker.value}'"'"' \
-          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
           --provider azure \
           --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
