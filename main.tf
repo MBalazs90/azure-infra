@@ -728,11 +728,15 @@ resource "null_resource" "spinnakerservice" {
       echo "Removing spinnaker admission webhooks..."
       kubectl get validatingwebhookconfiguration -o name 2>/dev/null | grep -i spinnaker | xargs -r kubectl delete --ignore-not-found || true
 
-      # Clean up leftover Bitnami Redis StatefulSets/PVCs from old Helm chart
-      echo "Cleaning up leftover Redis resources..."
+      # Clean up leftover resources from old Helm charts (Redis + MinIO)
+      echo "Cleaning up leftover Redis/MinIO resources..."
       kubectl delete statefulset spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
       kubectl delete pvc -l app.kubernetes.io/name=redis -n spinnaker --ignore-not-found 2>/dev/null || true
       kubectl delete svc spinnaker-redis-headless spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete deployment spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete svc spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete pvc spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
+      kubectl delete secret spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
       sleep 5
 
       echo "Applying SpinnakerService..."
