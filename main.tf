@@ -820,29 +820,28 @@ resource "null_resource" "gate_diagnostics" {
 
       GATE_POD=$(kubectl get pods -n spinnaker -l cluster=spin-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
 
-      echo "=== Gate pod: $GATE_POD ==="
-      kubectl get pods -n spinnaker -l cluster=spin-gate -o wide 2>/dev/null
-
-      echo ""
-      echo "=== Gate ingress annotations ==="
-      kubectl get ingress spinnaker-gate -n spinnaker -o jsonpath='{.metadata.annotations}' 2>/dev/null | python3 -m json.tool || true
-
-      echo ""
-      echo "=== gate-local.yml scope + userInfoUri ==="
-      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- grep -A2 'scope\|userInfoUri' /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
+      echo "=== gate-local.yml: logoutRedirectUrl ==="
+      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- grep -i 'logout' /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
 
       if [ -n "$GATE_POD" ]; then
         echo ""
-        echo "=== Gate config: scope + userInfoUri ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- grep -A2 'scope\|userInfoUri' /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND"
+        echo "=== Gate pod config: logoutRedirectUrl ==="
+        kubectl exec -n spinnaker "$GATE_POD" -- grep -i 'logout' /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND"
 
         echo ""
-        echo "=== Gate logs: ALL errors + oauth + auth (last 500 lines) ==="
-        kubectl logs -n spinnaker "$GATE_POD" --tail=500 2>/dev/null | grep -iE "error|exception|oauth|auth|userinfo|graph.microsoft|token|401|403|redirect" | tail -50 || echo "No matching log lines"
+        echo "=== Test: curl /auth/logout (check redirect location) ==="
+        kubectl exec -n spinnaker "$GATE_POD" -- curl -sS -o /dev/null -D- -w '\n%{http_code}\n' http://localhost:8084/gate/auth/logout 2>/dev/null | head -20 || echo "curl failed"
 
         echo ""
-        echo "=== Gate logs: last 20 non-healthcheck lines ==="
-        kubectl logs -n spinnaker "$GATE_POD" --tail=1000 2>/dev/null | grep -v '/gate/health' | tail -20 || echo "No lines"
+        echo "=== Deck settings.js (gateUrl + auth) ==="
+        DECK_POD=$(kubectl get pods -n spinnaker -l cluster=spin-deck -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+        if [ -n "$DECK_POD" ]; then
+          kubectl exec -n spinnaker "$DECK_POD" -- grep -iE 'gateUrl|authEnabled|auth' /opt/deck/html/settings.js 2>/dev/null | head -10 || echo "Not found"
+        fi
+
+        echo ""
+        echo "=== Gate logs: logout-related (last 500 lines) ==="
+        kubectl logs -n spinnaker "$GATE_POD" --tail=500 2>/dev/null | grep -iE 'logout|loggedOut' | tail -10 || echo "No logout lines"
       fi
     EOT
   }

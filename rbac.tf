@@ -123,7 +123,10 @@ resource "azuread_application" "spinnaker" {
   group_membership_claims = ["SecurityGroup"]
 
   web {
-    redirect_uris = ["https://${var.spinnaker_hostname}/gate/login"]
+    redirect_uris = [
+      "https://${var.spinnaker_hostname}/gate/login",
+      "https://${var.spinnaker_hostname}",
+    ]
   }
 
   optional_claims {
