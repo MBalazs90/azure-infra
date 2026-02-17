@@ -83,7 +83,7 @@ locals {
       }
       redirectUrl         = "https://${var.spinnaker_hostname}"
       redirectHostPattern = ".*"
-      logoutRedirectUrl   = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}"
+      logoutRedirectUrl   = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}/"
     }
     cors = {
       allowedOriginsPattern = "https://${var.spinnaker_hostname}"
@@ -621,7 +621,7 @@ resource "kubectl_manifest" "spinnaker" {
                           username: userPrincipalName
                       redirectUrl: https://${var.spinnaker_hostname}
                       redirectHostPattern: .*
-                      logoutRedirectUrl: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}
+                      logoutRedirectUrl: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}/
                     cors:
                       allowedOriginsPattern: https://${var.spinnaker_hostname}
                     server:
