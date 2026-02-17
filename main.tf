@@ -63,7 +63,8 @@ locals {
   gate_local_yml = yamlencode({
     security = {
       oauth2 = {
-        enabled = true
+        enabled  = true
+        provider = "AZURE"
         client = {
           clientId             = azuread_application.spinnaker.client_id
           clientSecret         = azuread_application_password.spinnaker.value
@@ -83,7 +84,6 @@ locals {
       }
       redirectUrl         = "https://${var.spinnaker_hostname}"
       redirectHostPattern = ".*"
-      logoutRedirectUrl   = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}/"
     }
     cors = {
       allowedOriginsPattern = "https://${var.spinnaker_hostname}"
@@ -557,7 +557,8 @@ resource "kubectl_manifest" "spinnaker_halyard_config" {
         $HAL_COMMAND config security authn oauth2 edit \
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '${azuread_application_password.spinnaker.value}' \
-          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure \
+          --provider azure \
           --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
           --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
@@ -588,13 +589,13 @@ resource "kubectl_manifest" "spinnaker" {
     spec:
       project: default
       source:
-        repoURL: https://helmcharts.opsmx.com
+        repoURL: https://opsmx.github.io/spinnaker-helm/
         chart: spinnaker
-        targetRevision: 2.2.7
+        targetRevision: 2.2.20
         helm:
           valuesObject:
             halyard:
-              spinnakerVersion: 1.32.0
+              spinnakerVersion: 2025.4.1
               additionalScripts:
                 enabled: true
                 configMapName: my-halyard-config
@@ -606,6 +607,7 @@ resource "kubectl_manifest" "spinnaker" {
                     security:
                       oauth2:
                         enabled: true
+                        provider: AZURE
                         client:
                           clientId: ${azuread_application.spinnaker.client_id}
                           clientSecret: ${azuread_application_password.spinnaker.value}
@@ -621,7 +623,6 @@ resource "kubectl_manifest" "spinnaker" {
                           username: userPrincipalName
                       redirectUrl: https://${var.spinnaker_hostname}
                       redirectHostPattern: .*
-                      logoutRedirectUrl: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/logout?post_logout_redirect_uri=https://${var.spinnaker_hostname}/
                     cors:
                       allowedOriginsPattern: https://${var.spinnaker_hostname}
                     server:
@@ -638,7 +639,7 @@ resource "kubectl_manifest" "spinnaker" {
               image:
                 registry: docker.io
                 repository: bitnami/redis
-                tag: latest
+                tag: "7.4"
             ingress:
               enabled: false
       destination:
@@ -798,7 +799,8 @@ resource "null_resource" "spinnaker_patches" {
         $HAL_COMMAND config security authn oauth2 edit \
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '"'"'${azuread_application_password.spinnaker.value}'"'"' \
-          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
+          --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure \
+          --provider azure \
           --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
           --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
@@ -835,50 +837,6 @@ resource "null_resource" "spinnaker_patches" {
   }
 
   depends_on = [kubectl_manifest.spinnaker, kubectl_manifest.spinnaker_halyard_config]
-}
-
-# Diagnostic: check Gate config after deployment
-resource "null_resource" "gate_diagnostics" {
-  triggers = {
-    after_patches = null_resource.spinnaker_patches.id
-  }
-
-  provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
-    command     = <<-EOT
-      set -uo pipefail
-      az login --identity --allow-no-subscriptions
-      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
-
-      GATE_POD=$(kubectl get pods -n spinnaker -l cluster=spin-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-
-      echo "=== gate-local.yml: logoutRedirectUrl ==="
-      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- grep -i 'logout' /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
-
-      if [ -n "$GATE_POD" ]; then
-        echo ""
-        echo "=== Gate pod config: logoutRedirectUrl ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- grep -i 'logout' /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND"
-
-        echo ""
-        echo "=== Test: curl /auth/logout (check redirect location) ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- curl -sS -o /dev/null -D- http://localhost:8084/gate/auth/logout 2>/dev/null | head -20 || echo "curl failed"
-
-        echo ""
-        echo "=== Deck settings.js (gateUrl + auth) ==="
-        DECK_POD=$(kubectl get pods -n spinnaker -l cluster=spin-deck -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
-        if [ -n "$DECK_POD" ]; then
-          kubectl exec -n spinnaker "$DECK_POD" -- grep -iE 'gateUrl|authEnabled|auth' /opt/deck/html/settings.js 2>/dev/null | head -10 || echo "Not found"
-        fi
-
-        echo ""
-        echo "=== Gate logs: logout-related (last 500 lines) ==="
-        kubectl logs -n spinnaker "$GATE_POD" --tail=500 2>/dev/null | grep -iE 'logout|loggedOut' | tail -10 || echo "No logout lines"
-      fi
-    EOT
-  }
-
-  depends_on = [null_resource.spinnaker_patches]
 }
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)

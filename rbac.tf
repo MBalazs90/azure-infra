@@ -124,7 +124,7 @@ resource "azuread_application" "spinnaker" {
 
   web {
     redirect_uris = [
-      "https://${var.spinnaker_hostname}/gate/login",
+      "https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure",
       "https://${var.spinnaker_hostname}/",
     ]
   }
