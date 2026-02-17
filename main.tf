@@ -745,9 +745,13 @@ resource "null_resource" "spinnakerservice" {
       kubectl delete secret spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
       sleep 5
 
+      # Restart operator to pick up any CRD changes
+      echo "Restarting operator..."
+      kubectl rollout restart deployment/spinnaker-operator -n spinnaker-operator 2>/dev/null || true
+      kubectl rollout status deployment/spinnaker-operator -n spinnaker-operator --timeout=120s 2>/dev/null || true
+
       echo "Applying SpinnakerService..."
       kubectl apply -f ${path.module}/generated-spinnakerservice.yaml
-
       echo "SpinnakerService applied successfully"
 
       # Wait for operator to process the CRD
