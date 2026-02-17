@@ -59,6 +59,59 @@ locals {
     client_key             = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.client_key)
     cluster_ca_certificate = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.cluster_ca_certificate)
   }
+
+  gate_local_yml = yamlencode({
+    security = {
+      oauth2 = {
+        enabled = true
+        client = {
+          clientId             = azuread_application.spinnaker.client_id
+          clientSecret         = azuread_application_password.spinnaker.value
+          accessTokenUri       = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token"
+          userAuthorizationUri = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize"
+          scope                = "openid email profile"
+        }
+        resource = {
+          userInfoUri = "https://graph.microsoft.com/oidc/userinfo"
+        }
+        userInfoMapping = {
+          email     = "userPrincipalName"
+          firstName = "givenName"
+          lastName  = "surname"
+          username  = "userPrincipalName"
+        }
+      }
+      redirectUrl         = "https://${var.spinnaker_hostname}"
+      redirectHostPattern = ".*"
+    }
+    cors = {
+      allowedOriginsPattern = "https://${var.spinnaker_hostname}"
+    }
+    spring = {
+      session = {
+        store-type = "redis"
+      }
+      redis = {
+        host = "spinnaker-redis-master"
+        port = 6379
+      }
+    }
+    server = {
+      servlet = {
+        context-path = "/gate"
+        session = {
+          cookie = {
+            same-site = "lax"
+          }
+        }
+      }
+      tomcat = {
+        protocolHeader  = "X-Forwarded-Proto"
+        remoteIpHeader  = "X-Forwarded-For"
+        internalProxies = ".*"
+      }
+    }
+  })
 }
 
 provider "helm" {
@@ -688,7 +741,7 @@ resource "null_resource" "spinnaker_patches" {
   triggers = {
     spinnaker_app_id  = kubectl_manifest.spinnaker.id
     halyard_config_id = kubectl_manifest.spinnaker_halyard_config.id
-    config_version    = "3" # bump to force re-apply halyard config
+    gate_config_hash  = sha256(local.gate_local_yml)
   }
 
   provisioner "local-exec" {
@@ -714,7 +767,12 @@ resource "null_resource" "spinnaker_patches" {
       HAL_POD="spinnaker-spinnaker-halyard-0"
       kubectl wait --for=condition=Ready pod/$HAL_POD -n spinnaker --timeout=300s
 
-      # Re-apply Halyard config (OAuth2, CORS, base URLs) to pick up any changes
+      # Write gate-local.yml directly into Halyard profiles (ConfigMap may be stale on disk)
+      echo '${base64encode(local.gate_local_yml)}' | base64 -d | \
+        kubectl exec -i -n spinnaker "$HAL_POD" -- \
+        tee /home/spinnaker/.hal/default/profiles/gate-local.yml > /dev/null
+
+      # Apply Halyard config (OAuth2, CORS, base URLs)
       kubectl exec -n spinnaker "$HAL_POD" -- bash -c '
         HAL_COMMAND="hal --daemon-endpoint http://localhost:8064"
         $HAL_COMMAND config security authn oauth2 edit \
