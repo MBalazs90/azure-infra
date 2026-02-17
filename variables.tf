@@ -105,7 +105,7 @@ variable "cloudflare_zone_id" {
 variable "allowed_ips" {
   description = "List of CIDR ranges allowed to access LoadBalancer services"
   type        = list(string)
-  default     = ["91.104.142.209/32"]
+  default     = ["5.204.135.144/32"]
 }
 
 variable "tags" {
