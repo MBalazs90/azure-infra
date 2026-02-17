@@ -513,6 +513,11 @@ resource "kubectl_manifest" "spinnaker_operator_crd" {
   depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
+resource "kubectl_manifest" "spinnaker_operator_accounts_crd" {
+  yaml_body  = file("${path.module}/manifests/spinnaker-operator/crds/spinnaker.io_spinnakeraccounts.yaml")
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
 resource "kubectl_manifest" "spinnaker_operator_sa" {
   yaml_body  = file("${path.module}/manifests/spinnaker-operator/cluster/service_account.yaml")
   depends_on = [kubernetes_namespace.spinnaker_operator]
@@ -532,6 +537,7 @@ resource "kubectl_manifest" "spinnaker_operator_deployment" {
   yaml_body = file("${path.module}/manifests/spinnaker-operator/cluster/deployment.yaml")
   depends_on = [
     kubectl_manifest.spinnaker_operator_crd,
+    kubectl_manifest.spinnaker_operator_accounts_crd,
     kubectl_manifest.spinnaker_operator_rolebinding,
     kubectl_manifest.spinnaker_operator_service,
   ]
