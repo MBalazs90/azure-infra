@@ -562,48 +562,17 @@ resource "null_resource" "wait_for_operator" {
   depends_on = [kubectl_manifest.spinnaker_operator_deployment]
 }
 
-# Redis for Spinnaker (standalone, no auth — plain deployment avoids Bitnami image pruning)
-resource "kubernetes_deployment" "spinnaker_redis" {
-  metadata {
-    name      = "spin-redis"
-    namespace = "spinnaker"
-  }
-  spec {
-    replicas = 1
-    selector {
-      match_labels = { app = "spin-redis" }
-    }
-    template {
-      metadata {
-        labels = { app = "spin-redis" }
-      }
-      spec {
-        container {
-          name  = "redis"
-          image = "redis:7-alpine"
-          port {
-            container_port = 6379
-          }
-        }
-      }
-    }
-  }
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "kubernetes_service" "spinnaker_redis" {
-  metadata {
-    name      = "spin-redis"
-    namespace = "spinnaker"
-  }
-  spec {
-    selector = { app = "spin-redis" }
-    port {
-      port        = 6379
-      target_port = 6379
-    }
-  }
-  depends_on = [azurerm_kubernetes_cluster.aks]
+# Azure Cache for Redis for Spinnaker
+resource "azurerm_redis_cache" "spinnaker" {
+  name                          = "redis-spinnaker"
+  location                      = data.azurerm_resource_group.main.location
+  resource_group_name           = data.azurerm_resource_group.main.name
+  capacity                      = 0
+  family                        = "C"
+  sku_name                      = "Basic"
+  minimum_tls_version           = "1.2"
+  non_ssl_port_enabled          = false
+  public_network_access_enabled = true
 }
 
 # Azure Blob Storage container for Spinnaker front50 persistent storage
@@ -717,7 +686,7 @@ resource "local_file" "spinnakerservice_yaml" {
                 internalProxies: ".*"
         service-settings:
           redis:
-            overrideBaseUrl: redis://spin-redis.spinnaker:6379
+            overrideBaseUrl: rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}
           igor:
             env:
               JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
@@ -789,7 +758,7 @@ resource "null_resource" "spinnakerservice" {
 
   depends_on = [
     null_resource.wait_for_operator,
-    kubernetes_service.spinnaker_redis,
+    azurerm_redis_cache.spinnaker,
     kubernetes_secret.spinnaker_azs,
     kubernetes_secret.spinnaker_oauth2,
     helm_release.nginx_ingress,
