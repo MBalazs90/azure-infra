@@ -770,13 +770,14 @@ resource "null_resource" "spinnakerservice" {
           2>/dev/null || true
       done
 
-      # Inject Gate OAuth2 settings
+      # Inject Gate OAuth2 settings + Spring Session fix for Azure Redis (CONFIG cmd disabled)
       echo "Injecting Spring Boot 3 OAuth2 env vars on Gate deployment..."
       kubectl set env deployment/spin-gate -n spinnaker \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI="https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys" \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI= \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE="name" \
         SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE="openid,profile,email" \
+        SPRING_SESSION_REDIS_CONFIGURE_ACTION=none \
         2>/dev/null || true
 
       # Restart all services to pick up env var changes
