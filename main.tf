@@ -69,10 +69,10 @@ locals {
           clientSecret         = azuread_application_password.spinnaker.value
           accessTokenUri       = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token"
           userAuthorizationUri = "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize"
-          scope                = "openid email profile"
+          scope                = "openid profile email User.Read"
         }
         resource = {
-          userInfoUri = "https://graph.microsoft.com/oidc/userinfo"
+          userInfoUri = "https://graph.microsoft.com/v1.0/me"
         }
         userInfoMapping = {
           email     = "userPrincipalName"
@@ -86,15 +86,6 @@ locals {
     }
     cors = {
       allowedOriginsPattern = "https://${var.spinnaker_hostname}"
-    }
-    spring = {
-      session = {
-        store-type = "redis"
-      }
-      redis = {
-        host = "spinnaker-redis-master"
-        port = 6379
-      }
     }
     server = {
       servlet = {
@@ -566,10 +557,10 @@ resource "kubectl_manifest" "spinnaker_halyard_config" {
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '${azuread_application_password.spinnaker.value}' \
           --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
-          --user-info-uri https://graph.microsoft.com/oidc/userinfo \
+          --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
           --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
-          --scope openid,email,profile \
+          --scope openid,profile,email,User.Read \
           --user-info-mapping-email userPrincipalName \
           --user-info-mapping-first-name givenName \
           --user-info-mapping-last-name surname \
@@ -619,9 +610,9 @@ resource "kubectl_manifest" "spinnaker" {
                           clientSecret: ${azuread_application_password.spinnaker.value}
                           accessTokenUri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token
                           userAuthorizationUri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize
-                          scope: openid email profile
+                          scope: openid profile email User.Read
                         resource:
-                          userInfoUri: https://graph.microsoft.com/oidc/userinfo
+                          userInfoUri: https://graph.microsoft.com/v1.0/me
                         userInfoMapping:
                           email: userPrincipalName
                           firstName: givenName
@@ -631,12 +622,6 @@ resource "kubectl_manifest" "spinnaker" {
                       redirectHostPattern: .*
                     cors:
                       allowedOriginsPattern: https://${var.spinnaker_hostname}
-                    spring:
-                      session:
-                        store-type: redis
-                      redis:
-                        host: spinnaker-redis-master
-                        port: 6379
                     server:
                       servlet:
                         context-path: /gate
@@ -714,6 +699,7 @@ resource "kubectl_manifest" "spinnaker_gate_ingress" {
       namespace: spinnaker
       annotations:
         nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+        nginx.ingress.kubernetes.io/proxy-buffer-size: "8k"
     spec:
       ingressClassName: nginx
       tls:
@@ -779,10 +765,10 @@ resource "null_resource" "spinnaker_patches" {
           --client-id ${azuread_application.spinnaker.client_id} \
           --client-secret '"'"'${azuread_application_password.spinnaker.value}'"'"' \
           --pre-established-redirect-uri https://${var.spinnaker_hostname}/gate/login \
-          --user-info-uri https://graph.microsoft.com/oidc/userinfo \
+          --user-info-uri https://graph.microsoft.com/v1.0/me \
           --access-token-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token \
           --user-authorization-uri https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize \
-          --scope openid,email,profile \
+          --scope openid,profile,email,User.Read \
           --user-info-mapping-email userPrincipalName \
           --user-info-mapping-first-name givenName \
           --user-info-mapping-last-name surname \
@@ -830,32 +816,31 @@ resource "null_resource" "gate_diagnostics" {
       az login --identity --allow-no-subscriptions
       az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
 
-      echo "=== Gate pods ==="
-      kubectl get pods -n spinnaker | grep gate
-
-      echo ""
-      echo "=== gate-local.yml in Halyard profiles ==="
-      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- cat /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
-
-      echo ""
-      echo "=== Gate deployment secret volume ==="
       GATE_POD=$(kubectl get pods -n spinnaker -l cluster=spin-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+
+      echo "=== Gate pod: $GATE_POD ==="
+      kubectl get pods -n spinnaker -l cluster=spin-gate -o wide 2>/dev/null
+
+      echo ""
+      echo "=== Gate ingress annotations ==="
+      kubectl get ingress spinnaker-gate -n spinnaker -o jsonpath='{.metadata.annotations}' 2>/dev/null | python3 -m json.tool || true
+
+      echo ""
+      echo "=== gate-local.yml scope + userInfoUri ==="
+      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- grep -A2 'scope\|userInfoUri' /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
+
       if [ -n "$GATE_POD" ]; then
-        echo "Gate pod: $GATE_POD"
         echo ""
-        echo "=== gate-local.yml in Gate pod ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- cat /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND at /opt/spinnaker/config/"
-        kubectl exec -n spinnaker "$GATE_POD" -- find / -name "gate-local.yml" 2>/dev/null | head -5 || true
+        echo "=== Gate config: scope + userInfoUri ==="
+        kubectl exec -n spinnaker "$GATE_POD" -- grep -A2 'scope\|userInfoUri' /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND"
 
         echo ""
-        echo "=== Gate Spring properties (session/redis) ==="
-        kubectl exec -n spinnaker "$GATE_POD" -- env 2>/dev/null | grep -iE "redis|session|spring" || echo "No matching env vars"
+        echo "=== Gate logs: ALL errors + oauth + auth (last 500 lines) ==="
+        kubectl logs -n spinnaker "$GATE_POD" --tail=500 2>/dev/null | grep -iE "error|exception|oauth|auth|userinfo|graph.microsoft|token|401|403|redirect" | tail -50 || echo "No matching log lines"
 
         echo ""
-        echo "=== Gate logs (auth/session related, last 200 lines) ==="
-        kubectl logs -n spinnaker "$GATE_POD" --tail=200 2>/dev/null | grep -iE "error|exception|redirect|session|redis|oauth|authenticat" | tail -30 || echo "No matching log lines"
-      else
-        echo "Could not find Gate pod"
+        echo "=== Gate logs: last 20 non-healthcheck lines ==="
+        kubectl logs -n spinnaker "$GATE_POD" --tail=1000 2>/dev/null | grep -v '/gate/health' | tail -20 || echo "No lines"
       fi
     EOT
   }
