@@ -20,5 +20,8 @@ override.tf.json
 .terraformrc
 terraform.rc
 
+# Generated files
+generated-*.yaml
+
 # Serena MCP config
 .serena/

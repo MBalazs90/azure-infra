@@ -62,7 +62,7 @@ jobs:
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
 
       - name: Debug Helm releases
-        if: failure()
+        if: always()
         run: |
           set +e
           az login --identity
@@ -100,6 +100,40 @@ jobs:
           echo ""
           echo "=== cert-manager challenges ==="
           kubectl get challenges -A
+          echo ""
+          echo "=== SpinnakerService status ==="
+          kubectl get spinsvc -n spinnaker -o yaml 2>/dev/null | head -80 || true
+          echo ""
+          echo "=== Gate pod logs (last 100) ==="
+          kubectl logs -n spinnaker -l cluster=spin-gate --tail=100 2>/dev/null || true
+          echo ""
+          echo "=== Gate gate.yml ==="
+          kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/gate.yml 2>/dev/null || true
+          echo "=== Gate gate-local.yml ==="
+          kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/gate-local.yml 2>/dev/null || true
+          echo "=== Gate spinnaker.yml ==="
+          kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/spinnaker.yml 2>/dev/null | head -40 || true
+          echo "=== Gate env vars ==="
+          kubectl exec -n spinnaker deploy/spin-gate -- env 2>/dev/null | grep -i "secret\|oauth\|tenant\|client\|spring\|profile" || true
+          echo "=== Deck settings-local.js ==="
+          kubectl exec -n spinnaker deploy/spin-deck -- cat /opt/deck/html/settings.js 2>/dev/null | head -30 || true
+          echo "=== Gate service details ==="
+          kubectl describe svc spin-gate -n spinnaker 2>/dev/null || true
+          echo ""
+          echo "=== Deck service details ==="
+          kubectl describe svc spin-deck -n spinnaker 2>/dev/null || true
+          echo ""
+          echo "=== Gate login curl test ==="
+          kubectl run -n spinnaker curl-test --rm -i --restart=Never --image=curlimages/curl -- -sS -o /dev/null -D - "http://spin-gate.spinnaker:443/gate/login" 2>&1 | head -20 || true
+          echo ""
+          echo "=== Gate startup logs (first 50) ==="
+          kubectl logs -n spinnaker -l cluster=spin-gate --tail=999999 2>/dev/null | head -50 || true
+          echo ""
+          echo "=== Gate OAuth2 error logs ==="
+          kubectl logs -n spinnaker -l cluster=spin-gate --tail=999999 2>/dev/null | grep -iE "oauth|error|exception|401|403|redirect" | tail -30 || true
+          echo ""
+          echo "=== Deck pod logs (last 30) ==="
+          kubectl logs -n spinnaker -l cluster=spin-deck --tail=30 2>/dev/null || true
           echo ""
           echo "=== Describe non-running pods ==="
           for ns in ingress-nginx teleport argocd cert-manager; do
