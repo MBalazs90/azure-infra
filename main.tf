@@ -79,7 +79,7 @@ locals {
           email     = "userPrincipalName"
           firstName = "givenName"
           lastName  = "surname"
-          username  = "userPrincipalName"
+          username  = "displayName"
         }
       }
       redirectUrl         = "https://${var.spinnaker_hostname}"
@@ -566,7 +566,7 @@ resource "kubectl_manifest" "spinnaker_halyard_config" {
           --user-info-mapping-email userPrincipalName \
           --user-info-mapping-first-name givenName \
           --user-info-mapping-last-name surname \
-          --user-info-mapping-username userPrincipalName
+          --user-info-mapping-username displayName
         $HAL_COMMAND config security authn oauth2 enable
         $HAL_COMMAND config security ui edit \
           --override-base-url https://${var.spinnaker_hostname}
@@ -620,7 +620,7 @@ resource "kubectl_manifest" "spinnaker" {
                           email: userPrincipalName
                           firstName: givenName
                           lastName: surname
-                          username: userPrincipalName
+                          username: displayName
                       redirectUrl: https://${var.spinnaker_hostname}
                       redirectHostPattern: .*
                     cors:
@@ -822,7 +822,7 @@ resource "null_resource" "spinnaker_patches" {
           --user-info-mapping-email userPrincipalName \
           --user-info-mapping-first-name givenName \
           --user-info-mapping-last-name surname \
-          --user-info-mapping-username userPrincipalName
+          --user-info-mapping-username displayName
         $HAL_COMMAND config security authn oauth2 enable
         $HAL_COMMAND config security ui edit \
           --override-base-url https://${var.spinnaker_hostname}
