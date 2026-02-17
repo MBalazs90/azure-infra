@@ -817,6 +817,52 @@ resource "null_resource" "spinnaker_patches" {
   depends_on = [kubectl_manifest.spinnaker, kubectl_manifest.spinnaker_halyard_config]
 }
 
+# Diagnostic: check Gate config after deployment
+resource "null_resource" "gate_diagnostics" {
+  triggers = {
+    after_patches = null_resource.spinnaker_patches.id
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = <<-EOT
+      set -uo pipefail
+      az login --identity --allow-no-subscriptions
+      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
+
+      echo "=== Gate pods ==="
+      kubectl get pods -n spinnaker | grep gate
+
+      echo ""
+      echo "=== gate-local.yml in Halyard profiles ==="
+      kubectl exec -n spinnaker spinnaker-spinnaker-halyard-0 -- cat /home/spinnaker/.hal/default/profiles/gate-local.yml 2>/dev/null || echo "NOT FOUND"
+
+      echo ""
+      echo "=== Gate deployment secret volume ==="
+      GATE_POD=$(kubectl get pods -n spinnaker -l cluster=spin-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || echo "")
+      if [ -n "$GATE_POD" ]; then
+        echo "Gate pod: $GATE_POD"
+        echo ""
+        echo "=== gate-local.yml in Gate pod ==="
+        kubectl exec -n spinnaker "$GATE_POD" -- cat /opt/spinnaker/config/gate-local.yml 2>/dev/null || echo "NOT FOUND at /opt/spinnaker/config/"
+        kubectl exec -n spinnaker "$GATE_POD" -- find / -name "gate-local.yml" 2>/dev/null | head -5 || true
+
+        echo ""
+        echo "=== Gate Spring properties (session/redis) ==="
+        kubectl exec -n spinnaker "$GATE_POD" -- env 2>/dev/null | grep -iE "redis|session|spring" || echo "No matching env vars"
+
+        echo ""
+        echo "=== Gate logs (auth/session related, last 200 lines) ==="
+        kubectl logs -n spinnaker "$GATE_POD" --tail=200 2>/dev/null | grep -iE "error|exception|redirect|session|redis|oauth|authenticat" | tail -30 || echo "No matching log lines"
+      else
+        echo "Could not find Gate pod"
+      fi
+    EOT
+  }
+
+  depends_on = [null_resource.spinnaker_patches]
+}
+
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
 data "kubernetes_service" "teleport" {
   metadata {
