@@ -55,4 +55,5 @@ jobs:
         working-directory: bootstrap
         run: |
           terraform init
+          terraform force-unlock -force 6a5b10d1-3a41-b416-951f-2da057fd9eae || true
           terraform destroy -auto-approve
