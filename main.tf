@@ -376,6 +376,7 @@ resource "helm_release" "teleport" {
 resource "null_resource" "teleport_setup" {
   triggers = {
     teleport_release_id = helm_release.teleport.id
+    setup_script_hash   = "v2-kube-admin"
   }
 
   provisioner "local-exec" {
@@ -394,9 +395,38 @@ resource "null_resource" "teleport_setup" {
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
         tctl tokens add --type=node --value='${var.teleport_node_token}' --ttl=87600h || true
 
-      # Create admin user (ignore error if already exists)
+      # Create kube-admin role with full Kubernetes access
+      kubectl exec -i -n teleport deploy/teleport-cluster-auth -- \
+        tctl create -f <<'ROLE'
+      kind: role
+      version: v7
+      metadata:
+        name: kube-admin
+      spec:
+        allow:
+          kubernetes_labels:
+            '*': '*'
+          kubernetes_groups:
+            - system:masters
+          kubernetes_users:
+            - admin
+          kubernetes_resources:
+            - kind: '*'
+              namespace: '*'
+              name: '*'
+              verbs: ['*']
+          logins:
+            - root
+            - azureuser
+          node_labels:
+            '*': '*'
+      ROLE
+
+      # Create admin user with kube-admin role (ignore error if already exists)
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
-        tctl users add admin --roles=access,editor --logins=root,azureuser || true
+        tctl users add admin --roles=access,editor,kube-admin --logins=root,azureuser || \
+      kubectl exec -n teleport deploy/teleport-cluster-auth -- \
+        tctl users update admin --set-roles=access,editor,kube-admin --set-logins=root,azureuser || true
     EOT
   }
 
@@ -754,11 +784,16 @@ resource "null_resource" "spinnakerservice" {
       kubectl apply -f ${path.module}/generated-spinnakerservice.yaml
       echo "SpinnakerService applied successfully"
 
-      # Wait for operator to process the CRD
-      echo "Waiting 60s for operator..."
+      # Wait for operator to create/update Spinnaker deployments
+      echo "Waiting 60s for operator to process CRD..."
       sleep 60
 
-      # Operator's Halyard sidecar returns 500, so it never applies config updates.
+      # Scale down operator to prevent it from overwriting our env var overrides.
+      # The operator's Halyard sidecar returns 500 and keeps reverting deployment specs.
+      echo "Scaling down operator to prevent config overwrites..."
+      kubectl scale deployment/spinnaker-operator -n spinnaker-operator --replicas=0
+      sleep 5
+
       # Override critical settings via env vars (Spring Boot env vars > YAML config).
 
       # Inject Azure Redis URL on all services except Gate (Gate gets it below in one call)
