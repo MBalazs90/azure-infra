@@ -758,8 +758,19 @@ resource "null_resource" "spinnakerservice" {
       echo "Waiting 60s for operator..."
       sleep 60
 
-      # Operator/Halyard is slow to reconcile gate-local.yml. Env vars override YAML
-      # config in Spring Boot, so inject all critical OAuth2 settings directly.
+      # Operator's Halyard sidecar returns 500, so it never applies config updates.
+      # Override critical settings via env vars (Spring Boot env vars > YAML config).
+
+      # Inject Azure Redis URL on all services that use Redis
+      REDIS_URL="rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}"
+      echo "Injecting Redis connection URL on all Spinnaker services..."
+      for deploy in spin-clouddriver spin-echo spin-front50 spin-gate spin-igor spin-orca spin-rosco; do
+        kubectl set env "deployment/$deploy" -n spinnaker \
+          REDIS_CONNECTION="$REDIS_URL" \
+          2>/dev/null || true
+      done
+
+      # Inject Gate OAuth2 settings
       echo "Injecting Spring Boot 3 OAuth2 env vars on Gate deployment..."
       kubectl set env deployment/spin-gate -n spinnaker \
         SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI="https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys" \
@@ -768,11 +779,15 @@ resource "null_resource" "spinnakerservice" {
         SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE="openid,profile,email" \
         2>/dev/null || true
 
-      # Restart Gate to pick up config changes
-      echo "Restarting Gate deployment..."
-      kubectl rollout restart deployment/spin-gate -n spinnaker 2>/dev/null || true
+      # Restart all services to pick up env var changes
+      echo "Restarting all Spinnaker deployments..."
+      for deploy in spin-clouddriver spin-echo spin-front50 spin-gate spin-igor spin-orca spin-rosco; do
+        kubectl rollout restart "deployment/$deploy" -n spinnaker 2>/dev/null || true
+      done
       echo "Waiting for Gate rollout..."
       kubectl rollout status deployment/spin-gate -n spinnaker --timeout=180s 2>/dev/null || true
+      echo "Waiting for Clouddriver rollout..."
+      kubectl rollout status deployment/spin-clouddriver -n spinnaker --timeout=180s 2>/dev/null || true
     EOT
   }
 
