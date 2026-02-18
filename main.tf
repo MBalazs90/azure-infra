@@ -709,10 +709,6 @@ resource "helm_release" "spinnaker" {
               redirectHostPattern: ".*"
             cors:
               allowedOriginsPattern: "https://${var.spinnaker_hostname}"
-            management:
-              endpoints:
-                web:
-                  base-path: /
             server:
               servlet:
                 context-path: /gate
@@ -737,10 +733,6 @@ resource "helm_release" "spinnaker" {
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI: ""
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: "name"
             SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: "openid,profile,email"
-          kubernetes:
-            readinessProbe:
-              exec:
-                command: ["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]
         clouddriver.yml:
           env:
             SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
