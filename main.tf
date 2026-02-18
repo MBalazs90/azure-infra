@@ -726,6 +726,8 @@ resource "helm_release" "spinnaker" {
     # Disable MinIO (using Azure Blob Storage for front50)
     redis:
       enabled: true
+      image:
+        tag: "7.2.6"
     minio:
       enabled: false
 
@@ -771,7 +773,10 @@ resource "null_resource" "restart_gate" {
       fi
       az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
       kubelogin convert-kubeconfig -l msi
-      kubectl rollout restart deployment/spin-gate -n spinnaker
+      # Patch Gate's readiness probe to match context-path /gate (Halyard hardcodes /health)
+      # and trigger a rolling update so the new gate-local.yml config takes effect
+      kubectl patch deployment spin-gate -n spinnaker --type=merge -p \
+        '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]},"periodSeconds":10,"timeoutSeconds":1,"failureThreshold":3,"successThreshold":1}}]}}}}'
       kubectl rollout status deployment/spin-gate -n spinnaker --timeout=180s
     BASH
   }
