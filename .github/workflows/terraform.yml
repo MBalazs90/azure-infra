@@ -30,25 +30,11 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
-      # One-time: clean up failed Spinnaker Helm release and old operator state
+      # One-time: force-unlock state and clean up failed Spinnaker Helm release
       - name: Migrate Spinnaker state
         run: |
-          # Remove old operator resources from state
-          for r in \
-            kubernetes_namespace.spinnaker_operator \
-            kubectl_manifest.spinnaker_operator_crd \
-            kubectl_manifest.spinnaker_operator_accounts_crd \
-            kubectl_manifest.spinnaker_operator_sa \
-            kubectl_manifest.spinnaker_operator_role \
-            kubectl_manifest.spinnaker_operator_rolebinding \
-            kubectl_manifest.spinnaker_operator_deployment \
-            kubectl_manifest.spinnaker_operator_service \
-            null_resource.wait_for_operator \
-            'local_file.spinnakerservice_yaml' \
-            null_resource.spinnakerservice \
-            helm_release.spinnaker; do
-            terraform state rm "$r" 2>/dev/null || true
-          done
+          # Force-unlock state left by cancelled apply
+          terraform force-unlock -force de93e0da-a7f7-7a75-b22f-fea5a0562178 2>/dev/null || true
 
           # Uninstall failed Helm release from cluster
           az login --identity
