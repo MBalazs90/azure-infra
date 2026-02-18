@@ -658,7 +658,7 @@ resource "helm_release" "spinnaker" {
 
       # Set UI/API base URLs (do NOT use hal config security authn oauth2 — generates old-style properties)
       additionalScripts:
-        enabled: true
+        enabled: false
         create: true
         data:
           configure_security.sh: |
