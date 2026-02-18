@@ -549,7 +549,7 @@ resource "null_resource" "cleanup_operator" {
       # Remove finalizers from SpinnakerService CRs to prevent hang
       kubectl get spinnakerservice -n spinnaker -o name 2>/dev/null | while read cr; do
         kubectl patch "$cr" -n spinnaker --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null || true
-      done
+      done || true
 
       # Delete SpinnakerService CRs and operator
       kubectl delete spinnakerservice --all -n spinnaker --timeout=30s 2>/dev/null || true
