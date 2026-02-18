@@ -1,0 +1,40 @@
+name: Terraform Force Unlock
+
+on:
+  workflow_dispatch:
+    inputs:
+      lock_id:
+        description: "Terraform lock ID to force-unlock"
+        required: true
+
+jobs:
+  unlock:
+    name: Force Unlock Remote State
+    runs-on: [self-hosted, azure, linux]
+
+    env:
+      ARM_USE_MSI: true
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+      TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+      TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+      TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+      TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6.6"
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Force unlock
+        run: terraform force-unlock -force "${{ github.event.inputs.lock_id }}"
