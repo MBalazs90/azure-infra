@@ -666,7 +666,7 @@ resource "helm_release" "spinnaker" {
   create_namespace = false
   version          = "2.2.20"
   timeout          = 900
-  wait_for_jobs    = false  # Install job's hal deploy apply generates invalid specs; we fix in post-deploy
+  wait_for_jobs    = false # Install job's hal deploy apply generates invalid specs; we fix in post-deploy
 
   depends_on = [
     null_resource.cleanup_operator,
@@ -765,6 +765,14 @@ resource "helm_release" "spinnaker" {
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI: ""
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: "name"
             SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: "openid,profile,email"
+          kubernetes:
+            readinessProbe:
+              tcpSocket:
+                port: 8084
+              initialDelaySeconds: 60
+              periodSeconds: 10
+              failureThreshold: 6
+              successThreshold: 1
         igor.yml:
           env:
             JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
@@ -838,12 +846,7 @@ resource "null_resource" "spinnaker_post_deploy" {
         kubectl set env deployment/spin-$SVC -n spinnaker "SERVICES_REDIS_BASEURL=$REDIS_URL" 2>/dev/null || true
       done
 
-      # Fix 3: Patch Gate readiness probe (Halyard hardcodes /health, context-path is /gate)
-      echo "Patching Gate readiness probe to tcpSocket..."
-      kubectl patch deployment spin-gate -n spinnaker --type=json -p \
-        '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"tcpSocket":{"port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]'
-
-      # Wait for all services to roll out (env change + probe patch trigger rollouts)
+      # Wait for all services to roll out (env change triggers rollouts)
       for SVC in clouddriver rosco echo front50 igor orca gate; do
         echo "Waiting for spin-$SVC rollout..."
         kubectl rollout status deployment/spin-$SVC -n spinnaker --timeout=300s 2>/dev/null || true
