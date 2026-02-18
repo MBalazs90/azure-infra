@@ -816,11 +816,11 @@ resource "null_resource" "restart_gate" {
       fi
       az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
       kubelogin convert-kubeconfig -l msi
-      # Patch Gate's readiness probe to match context-path /gate (Halyard hardcodes /health)
-      # and trigger a rolling update so the new gate-local.yml config takes effect
-      # Use --type=json to avoid merge patch requiring the image field
+      # Halyard hardcodes readiness probe to /health but context-path is /gate, AND
+      # Halyard strips "management" key from gate-local.yml so downstream health check can't be disabled.
+      # Use tcpSocket probe instead — Gate is "ready" when it accepts connections on port 8084.
       kubectl patch deployment spin-gate -n spinnaker --type=json -p \
-        '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]},"periodSeconds":10,"timeoutSeconds":1,"failureThreshold":3,"successThreshold":1}}]'
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"tcpSocket":{"port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]'
       kubectl rollout status deployment/spin-gate -n spinnaker --timeout=300s
     BASH
   }
