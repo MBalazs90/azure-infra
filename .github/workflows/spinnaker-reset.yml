@@ -37,6 +37,14 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
+      - name: Force-unlock state (if locked)
+        run: |
+          LOCK_ID=$(terraform plan -detailed-exitcode -no-color 2>&1 | grep -oP 'ID:\s+\K[0-9a-f-]+' || true)
+          if [ -n "$LOCK_ID" ]; then
+            echo "State locked with ID $LOCK_ID — force-unlocking"
+            terraform force-unlock -force "$LOCK_ID"
+          fi
+
       - name: Destroy Spinnaker resources
         run: |
           terraform destroy -auto-approve \
