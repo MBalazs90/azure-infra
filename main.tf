@@ -422,11 +422,11 @@ resource "null_resource" "teleport_setup" {
             '*': '*'
       ROLE
 
-      # Remove existing admin user (if any) and recreate to get fresh signup URL
+      # Create admin user if missing, otherwise update roles/logins
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
-        tctl users rm admin || true
+        tctl users add admin --roles=access,editor,kube-admin --logins=root,azureuser || \
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
-        tctl users add admin --roles=access,editor,kube-admin --logins=root,azureuser
+        tctl users update admin --set-roles=access,editor,kube-admin --set-logins=root,azureuser
     EOT
   }
 
