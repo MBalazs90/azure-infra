@@ -30,25 +30,25 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
-      # One-time: force-unlock state and clean up failed Spinnaker Helm release
-      - name: Migrate Spinnaker state
+      # One-time: import teleport VMSS extension into state
+      - name: Import existing resources
         run: |
-          # Force-unlock state left by cancelled apply
-          terraform force-unlock -force de93e0da-a7f7-7a75-b22f-fea5a0562178 2>/dev/null || true
-
-          # Uninstall failed Helm release from cluster
-          az login --identity
-          az aks get-credentials -g rg-network -n aks-cluster --admin --overwrite-existing
-          mkdir -p ~/bin
-          curl -sL https://get.helm.sh/helm-v3.14.0-linux-amd64.tar.gz | tar xz -C /tmp && cp /tmp/linux-amd64/helm ~/bin/
-          export PATH=~/bin:$PATH
-          # Delete stuck hook job FIRST (helm uninstall hangs if hook pod is pending)
-          kubectl delete job -n spinnaker -l heritage=Helm --ignore-not-found --force --grace-period=0 2>/dev/null || true
-          kubectl delete pod -n spinnaker -l job-name=spinnaker-install-using-hal --force --grace-period=0 2>/dev/null || true
-          helm uninstall spinnaker -n spinnaker --no-hooks 2>/dev/null || true
-          kubectl delete pvc halyard-home-spinnaker-spinnaker-halyard-0 -n spinnaker --ignore-not-found 2>/dev/null || true
+          VMSS_ID=$(az vmss list -g rg-aks-nodes --query "[0].id" -o tsv 2>/dev/null || true)
+          if [ -n "$VMSS_ID" ]; then
+            terraform import \
+              'azurerm_virtual_machine_scale_set_extension.teleport_node' \
+              "${VMSS_ID}/extensions/teleport-node-agent" 2>/dev/null || true
+          fi
         env:
           ARM_USE_AZUREAD: true
+          TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+          TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+          TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+          TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
 
       - name: Terraform Format
         run: terraform fmt -recursive
