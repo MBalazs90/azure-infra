@@ -706,6 +706,10 @@ resource "helm_release" "spinnaker" {
       # Spring Boot 3 OAuth2 config for Gate (new property names)
       additionalProfileConfigMaps:
         data:
+          spinnaker-local.yml: |
+            services:
+              redis:
+                baseUrl: "redis://spin-redis:6379"
           gate-local.yml: |
             spring:
               security:
