@@ -710,6 +710,8 @@ resource "helm_release" "spinnaker" {
             services:
               redis:
                 baseUrl: "redis://spin-redis:6379"
+          deck.yml: |
+            authEnabled: true
           gate-local.yml: |
             spring:
               security:
