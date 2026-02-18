@@ -709,6 +709,10 @@ resource "helm_release" "spinnaker" {
               redirectHostPattern: ".*"
             cors:
               allowedOriginsPattern: "https://${var.spinnaker_hostname}"
+            management:
+              health:
+                downstreamServices:
+                  enabled: false
             server:
               servlet:
                 context-path: /gate
@@ -777,6 +781,36 @@ resource "helm_release" "spinnaker" {
       enabled: false
     EOT
   ]
+}
+
+# Restart Gate whenever the Helm release changes so gate-local.yml updates take effect.
+# (Halyard doesn't rolling-restart Gate on config-only changes; this forces it.)
+resource "null_resource" "restart_gate" {
+  triggers = {
+    helm_revision = helm_release.spinnaker.metadata[0].revision
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = <<-BASH
+      set -euo pipefail
+      az login --identity --output none
+      mkdir -p ~/bin
+      export PATH=~/bin:$PATH
+      if ! command -v kubectl &>/dev/null; then
+        curl -sL "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o ~/bin/kubectl && chmod +x ~/bin/kubectl
+      fi
+      if ! command -v kubelogin &>/dev/null; then
+        curl -sL https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip -o /tmp/kubelogin.zip && unzip -o /tmp/kubelogin.zip -d /tmp/kubelogin && cp /tmp/kubelogin/bin/linux_amd64/kubelogin ~/bin/
+      fi
+      az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
+      kubelogin convert-kubeconfig -l msi
+      kubectl rollout restart deployment/spin-gate -n spinnaker
+      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=180s
+    BASH
+  }
+
+  depends_on = [helm_release.spinnaker]
 }
 
 resource "kubectl_manifest" "spinnaker_ingress" {

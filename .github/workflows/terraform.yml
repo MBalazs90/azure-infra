@@ -144,6 +144,12 @@ jobs:
           echo "=== Gate OAuth2 error logs ==="
           kubectl logs -n spinnaker -l cluster=spin-gate --tail=999999 2>/dev/null | grep -iE "oauth|error|exception|401|403|redirect" | tail -30 || true
           echo ""
+          echo "=== Spinnaker pod list (all) ==="
+          kubectl get pods -n spinnaker -o wide 2>/dev/null || true
+          echo ""
+          echo "=== Echo pod logs (last 40) ==="
+          kubectl logs -n spinnaker -l cluster=spin-echo --tail=40 2>/dev/null || true
+          echo ""
           echo "=== Clouddriver pod logs (last 40) ==="
           kubectl logs -n spinnaker -l cluster=spin-clouddriver --tail=40 2>/dev/null || true
           echo ""
