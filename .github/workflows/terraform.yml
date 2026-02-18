@@ -135,8 +135,17 @@ jobs:
           echo "=== cert-manager challenges ==="
           kubectl get challenges -A
           echo ""
-          echo "=== Halyard pod logs (last 100) ==="
-          kubectl logs -n spinnaker -l app=halyard --tail=100 2>/dev/null || true
+          echo "=== Halyard pod describe ==="
+          kubectl describe pod -n spinnaker -l app=halyard 2>/dev/null | tail -40 || true
+          echo ""
+          echo "=== Halyard pod logs (all containers, last 100) ==="
+          kubectl logs -n spinnaker -l app=halyard --all-containers --tail=100 2>/dev/null || true
+          echo ""
+          echo "=== Install job pod logs ==="
+          kubectl logs -n spinnaker -l job-name=spinnaker-install-using-hal --tail=200 2>/dev/null || true
+          echo ""
+          echo "=== Install job pod describe ==="
+          kubectl describe pod -n spinnaker -l job-name=spinnaker-install-using-hal 2>/dev/null | tail -40 || true
           echo ""
           echo "=== Gate pod logs (last 100) ==="
           kubectl logs -n spinnaker -l cluster=spin-gate --tail=100 2>/dev/null || true
