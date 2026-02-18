@@ -47,6 +47,45 @@ jobs:
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
 
+      - name: Fix stuck resources
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set +e
+          az login --identity --output none 2>/dev/null || true
+          # Import teleport VMSS extension if not in state
+          VMSS_ID=$(az vmss list --resource-group rg-aks-nodes --query "[0].id" -o tsv 2>/dev/null)
+          if [ -n "$VMSS_ID" ]; then
+            terraform import \
+              'azurerm_virtual_machine_scale_set_extension.teleport_node' \
+              "${VMSS_ID}/extensions/teleport-node-agent" 2>&1 || true
+          fi
+          # Rollback stuck Helm release (from previous failed upgrade)
+          mkdir -p ~/bin && export PATH=~/bin:$PATH
+          if ! command -v kubectl &>/dev/null; then
+            curl -sL "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o ~/bin/kubectl && chmod +x ~/bin/kubectl
+          fi
+          if ! command -v kubelogin &>/dev/null; then
+            curl -sL https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip -o /tmp/kubelogin.zip && unzip -o /tmp/kubelogin.zip -d /tmp/kubelogin && cp /tmp/kubelogin/bin/linux_amd64/kubelogin ~/bin/
+          fi
+          az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing 2>/dev/null
+          kubelogin convert-kubeconfig -l msi 2>/dev/null
+          # Check if spinnaker release is stuck in pending-upgrade/pending-install
+          HELM_STATUS=$(helm status spinnaker -n spinnaker -o json 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('info',{}).get('status',''))" 2>/dev/null)
+          if [[ "$HELM_STATUS" == "pending-upgrade" || "$HELM_STATUS" == "pending-install" ]]; then
+            echo "Helm release stuck in $HELM_STATUS — rolling back"
+            helm rollback spinnaker -n spinnaker --wait --timeout 120s 2>&1 || true
+          fi
+          true
+        env:
+          TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+          TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+          TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+          TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+
       - name: Terraform Format
         run: terraform fmt -recursive
 
