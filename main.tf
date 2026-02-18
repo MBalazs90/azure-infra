@@ -440,12 +440,6 @@ data "azurerm_resources" "aks_vmss" {
   depends_on          = [azurerm_kubernetes_cluster.aks]
 }
 
-# One-time: import orphaned VMSS extension back into state
-import {
-  to = azurerm_virtual_machine_scale_set_extension.teleport_node
-  id = "${data.azurerm_resources.aks_vmss.resources[0].id}/extensions/teleport-node-agent"
-}
-
 # Teleport node agent — installed directly on AKS node VMs via RunCommand extension
 # (CustomScript can't be used — AKS already occupies that handler slot)
 resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
