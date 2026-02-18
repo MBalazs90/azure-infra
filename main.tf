@@ -727,7 +727,7 @@ resource "helm_release" "spinnaker" {
     redis:
       enabled: true
       image:
-        tag: "7.2.6"
+        tag: "latest"
     minio:
       enabled: false
 
@@ -777,7 +777,7 @@ resource "null_resource" "restart_gate" {
       # and trigger a rolling update so the new gate-local.yml config takes effect
       kubectl patch deployment spin-gate -n spinnaker --type=merge -p \
         '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]},"periodSeconds":10,"timeoutSeconds":1,"failureThreshold":3,"successThreshold":1}}]}}}}'
-      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=180s
+      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=300s
     BASH
   }
 
