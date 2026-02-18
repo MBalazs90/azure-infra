@@ -71,9 +71,21 @@ jobs:
           kubelogin convert-kubeconfig -l msi 2>/dev/null
           # Check if spinnaker release is stuck in pending-upgrade/pending-install
           HELM_STATUS=$(helm status spinnaker -n spinnaker -o json 2>/dev/null | python3 -c "import sys,json; print(json.load(sys.stdin).get('info',{}).get('status',''))" 2>/dev/null)
+          echo "Helm release status: $HELM_STATUS"
           if [[ "$HELM_STATUS" == "pending-upgrade" || "$HELM_STATUS" == "pending-install" ]]; then
             echo "Helm release stuck in $HELM_STATUS — rolling back"
             helm rollback spinnaker -n spinnaker --wait --timeout 120s 2>&1 || true
+          fi
+          # Fix stuck Redis pods with broken image tag (one-time: old bitnami/redis tags removed from Docker Hub)
+          REDIS_IMAGE=$(kubectl get statefulset spinnaker-redis-master -n spinnaker -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null)
+          echo "Current Redis image: $REDIS_IMAGE"
+          if [[ "$REDIS_IMAGE" != *":latest" && -n "$REDIS_IMAGE" ]]; then
+            echo "Patching Redis image to bitnami/redis:latest"
+            kubectl set image statefulset/spinnaker-redis-master -n spinnaker redis=docker.io/bitnami/redis:latest 2>/dev/null || true
+            kubectl set image statefulset/spinnaker-redis-replicas -n spinnaker redis=docker.io/bitnami/redis:latest 2>/dev/null || true
+            kubectl delete pod -n spinnaker -l app.kubernetes.io/name=redis --force --grace-period=0 2>/dev/null || true
+            echo "Waiting for Redis to start..."
+            kubectl rollout status statefulset/spinnaker-redis-master -n spinnaker --timeout=120s 2>/dev/null || true
           fi
           true
         env:
