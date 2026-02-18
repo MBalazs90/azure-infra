@@ -652,7 +652,7 @@ resource "helm_release" "spinnaker" {
       spinnakerVersion: "2025.4.1"
       image:
         repository: us-docker.pkg.dev/spinnaker-community/docker/halyard
-        tag: "1.70.0"
+        tag: "2025.4.1"
       persistence:
         enabled: true
 
