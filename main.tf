@@ -612,6 +612,52 @@ resource "kubernetes_secret" "spinnaker_oauth2" {
   depends_on = [kubernetes_namespace.spinnaker]
 }
 
+# Standalone Redis for Spinnaker (the chart's bundled Bitnami Redis sub-chart
+# is broken — all versioned tags removed from Docker Hub)
+resource "kubernetes_deployment" "spinnaker_redis" {
+  metadata {
+    name      = "spinnaker-redis"
+    namespace = "spinnaker"
+  }
+  spec {
+    replicas = 1
+    selector {
+      match_labels = { app = "spinnaker-redis" }
+    }
+    template {
+      metadata {
+        labels = { app = "spinnaker-redis" }
+      }
+      spec {
+        container {
+          name  = "redis"
+          image = "redis:7-alpine"
+          port {
+            container_port = 6379
+          }
+          command = ["redis-server", "--save", "", "--appendonly", "no"]
+        }
+      }
+    }
+  }
+  depends_on = [kubernetes_namespace.spinnaker]
+}
+
+resource "kubernetes_service" "spinnaker_redis" {
+  metadata {
+    name      = "spinnaker-redis"
+    namespace = "spinnaker"
+  }
+  spec {
+    selector = { app = "spinnaker-redis" }
+    port {
+      port        = 6379
+      target_port = 6379
+    }
+  }
+  depends_on = [kubernetes_namespace.spinnaker]
+}
+
 resource "helm_release" "spinnaker" {
   name             = "spinnaker"
   repository       = "https://opsmx.github.io/spinnaker-helm/"
@@ -625,6 +671,8 @@ resource "helm_release" "spinnaker" {
     null_resource.cleanup_operator,
     azurerm_kubernetes_cluster.aks,
     kubernetes_namespace.spinnaker,
+    kubernetes_deployment.spinnaker_redis,
+    kubernetes_service.spinnaker_redis,
     kubernetes_secret.spinnaker_azs,
     kubernetes_secret.spinnaker_oauth2,
     helm_release.nginx_ingress,
@@ -706,9 +754,8 @@ resource "helm_release" "spinnaker" {
 
       # Service settings: Redis, Gate env vars
       additionalServiceSettings:
-        # Explicit bundled Redis URL (overwrite stale Azure Redis URL in Halyard PVC)
         redis.yml:
-          overrideBaseUrl: "redis://spinnaker-redis-master:6379"
+          overrideBaseUrl: "redis://spinnaker-redis:6379"
           skipLifeCycleManagement: true
         gate.yml:
           env:
@@ -721,11 +768,9 @@ resource "helm_release" "spinnaker" {
           env:
             JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
 
-    # Disable MinIO (using Azure Blob Storage for front50)
+    # Disable bundled Redis and MinIO (we deploy Redis separately, use Azure Blob for front50)
     redis:
-      enabled: true
-      image:
-        tag: "latest"
+      enabled: false
     minio:
       enabled: false
 
