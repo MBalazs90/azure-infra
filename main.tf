@@ -575,19 +575,6 @@ resource "null_resource" "cleanup_operator" {
   depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
-# Azure Cache for Redis for Spinnaker
-resource "azurerm_redis_cache" "spinnaker" {
-  name                          = "redis-spinnaker"
-  location                      = data.azurerm_resource_group.main.location
-  resource_group_name           = data.azurerm_resource_group.main.name
-  capacity                      = 0
-  family                        = "C"
-  sku_name                      = "Basic"
-  minimum_tls_version           = "1.2"
-  non_ssl_port_enabled          = false
-  public_network_access_enabled = true
-}
-
 # Azure Blob Storage container for Spinnaker front50 persistent storage
 data "azurerm_storage_account" "tfstate" {
   name                = "tfstatew27h0c4b"
@@ -644,7 +631,6 @@ resource "helm_release" "spinnaker" {
     null_resource.cleanup_operator,
     azurerm_kubernetes_cluster.aks,
     kubernetes_namespace.spinnaker,
-    azurerm_redis_cache.spinnaker,
     kubernetes_secret.spinnaker_azs,
     kubernetes_secret.spinnaker_oauth2,
     helm_release.nginx_ingress,
@@ -724,42 +710,22 @@ resource "helm_release" "spinnaker" {
                 remoteIpHeader: X-Forwarded-For
                 internalProxies: ".*"
 
-      # Service settings: Redis, Gate env vars, session fixes
+      # Service settings: Gate env vars
       additionalServiceSettings:
-        redis.yml:
-          overrideBaseUrl: "rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}"
-          skipLifeCycleManagement: true
         gate.yml:
           env:
-            SPRING_SESSION_STORE_TYPE: "none"
             MANAGEMENT_ENDPOINTS_WEB_BASE_PATH: "/"
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI: ""
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: "name"
             SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: "openid,profile,email"
-        clouddriver.yml:
-          env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
-        echo.yml:
-          env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
-        front50.yml:
-          env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
         igor.yml:
           env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
             JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
-        orca.yml:
-          env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
-        rosco.yml:
-          env:
-            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
 
-    # Disable bundled Redis and MinIO (using Azure services)
+    # Disable MinIO (using Azure Blob Storage for front50)
     redis:
-      enabled: false
+      enabled: true
     minio:
       enabled: false
 
