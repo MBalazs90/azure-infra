@@ -116,13 +116,25 @@ jobs:
           echo "=== Install job pod describe ==="
           kubectl describe pod -n spinnaker -l job-name=spinnaker-install-using-hal 2>/dev/null || true
           echo ""
+          echo "=== Gate pod describe ==="
+          kubectl describe pod -n spinnaker -l cluster=spin-gate 2>/dev/null | tail -60 || true
+          echo ""
           echo "=== Gate pod logs (last 100) ==="
           kubectl logs -n spinnaker -l cluster=spin-gate --tail=100 2>/dev/null || true
+          echo ""
+          echo "=== Gate health endpoint probing ==="
+          GATE_POD=$(kubectl get pod -n spinnaker -l cluster=spin-gate -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+          if [ -n "$GATE_POD" ]; then
+            for path in /health /gate/health /actuator/health /gate/actuator/health; do
+              CODE=$(kubectl exec -n spinnaker "$GATE_POD" -- wget -qO- -S "http://localhost:8084${path}" 2>&1 | head -5) || true
+              echo "  GET ${path} => ${CODE}"
+            done
+          fi
           echo ""
           echo "=== Gate gate-local.yml ==="
           kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/gate-local.yml 2>/dev/null || true
           echo "=== Gate env vars ==="
-          kubectl exec -n spinnaker deploy/spin-gate -- env 2>/dev/null | grep -i "oauth\|spring\|session" || true
+          kubectl exec -n spinnaker deploy/spin-gate -- env 2>/dev/null | grep -iE "oauth|spring|session|management" || true
           echo "=== Gate service details ==="
           kubectl describe svc spin-gate -n spinnaker 2>/dev/null || true
           echo ""

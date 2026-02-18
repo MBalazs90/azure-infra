@@ -709,6 +709,10 @@ resource "helm_release" "spinnaker" {
               redirectHostPattern: ".*"
             cors:
               allowedOriginsPattern: "https://${var.spinnaker_hostname}"
+            management:
+              endpoints:
+                web:
+                  base-path: /
             server:
               servlet:
                 context-path: /gate
@@ -728,6 +732,7 @@ resource "helm_release" "spinnaker" {
         gate.yml:
           env:
             SPRING_SESSION_STORE_TYPE: "none"
+            MANAGEMENT_ENDPOINTS_WEB_BASE_PATH: "/"
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI: ""
             SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: "name"
