@@ -818,8 +818,9 @@ resource "null_resource" "restart_gate" {
       kubelogin convert-kubeconfig -l msi
       # Patch Gate's readiness probe to match context-path /gate (Halyard hardcodes /health)
       # and trigger a rolling update so the new gate-local.yml config takes effect
-      kubectl patch deployment spin-gate -n spinnaker --type=merge -p \
-        '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]},"periodSeconds":10,"timeoutSeconds":1,"failureThreshold":3,"successThreshold":1}}]}}}}'
+      # Use --type=json to avoid merge patch requiring the image field
+      kubectl patch deployment spin-gate -n spinnaker --type=json -p \
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]},"periodSeconds":10,"timeoutSeconds":1,"failureThreshold":3,"successThreshold":1}}]'
       kubectl rollout status deployment/spin-gate -n spinnaker --timeout=300s
     BASH
   }
