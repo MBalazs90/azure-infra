@@ -1,0 +1,71 @@
+name: Spinnaker Reset
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type RESET to confirm Spinnaker reset"
+        required: true
+
+jobs:
+  reset:
+    name: Destroy and Recreate Spinnaker
+    runs-on: [self-hosted, azure, linux]
+    if: github.event.inputs.confirm == 'RESET'
+
+    env:
+      ARM_USE_MSI: true
+      ARM_SUBSCRIPTION_ID: ${{ secrets.ARM_SUBSCRIPTION_ID }}
+      TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+      TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+      TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+      TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+      TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.6.6"
+
+      - name: Terraform Init
+        run: terraform init
+
+      - name: Destroy Spinnaker resources
+        run: |
+          terraform destroy -auto-approve \
+            -target=helm_release.spinnaker \
+            -target=null_resource.spinnaker_post_deploy \
+            -target=null_resource.cleanup_operator \
+            -target=kubectl_manifest.spinnaker_ingress \
+            -target=kubectl_manifest.spinnaker_gate_ingress \
+            -target=kubectl_manifest.spinnaker_logout_redirect \
+            -target=kubernetes_deployment.spinnaker_redis \
+            -target=kubernetes_service.spinnaker_redis \
+            -target=kubernetes_secret.spinnaker_azs \
+            -target=kubernetes_secret.spinnaker_oauth2 \
+            -target=kubernetes_namespace.spinnaker \
+            -target=cloudflare_record.spinnaker \
+            -target=azurerm_storage_container.spinnaker
+
+      - name: Recreate Spinnaker resources
+        run: |
+          terraform apply -auto-approve \
+            -target=azurerm_storage_container.spinnaker \
+            -target=kubernetes_namespace.spinnaker \
+            -target=kubernetes_secret.spinnaker_azs \
+            -target=kubernetes_secret.spinnaker_oauth2 \
+            -target=kubernetes_deployment.spinnaker_redis \
+            -target=kubernetes_service.spinnaker_redis \
+            -target=helm_release.spinnaker \
+            -target=kubectl_manifest.spinnaker_ingress \
+            -target=kubectl_manifest.spinnaker_gate_ingress \
+            -target=kubectl_manifest.spinnaker_logout_redirect \
+            -target=cloudflare_record.spinnaker \
+            -target=null_resource.spinnaker_post_deploy
