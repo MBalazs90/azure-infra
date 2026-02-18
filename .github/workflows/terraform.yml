@@ -30,6 +30,26 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
+      # One-time: remove old Spinnaker Operator resources from state (migrated to Halyard)
+      - name: Remove old operator resources from state
+        run: |
+          for r in \
+            kubernetes_namespace.spinnaker_operator \
+            kubectl_manifest.spinnaker_operator_crd \
+            kubectl_manifest.spinnaker_operator_accounts_crd \
+            kubectl_manifest.spinnaker_operator_sa \
+            kubectl_manifest.spinnaker_operator_role \
+            kubectl_manifest.spinnaker_operator_rolebinding \
+            kubectl_manifest.spinnaker_operator_deployment \
+            kubectl_manifest.spinnaker_operator_service \
+            null_resource.wait_for_operator \
+            'local_file.spinnakerservice_yaml' \
+            null_resource.spinnakerservice; do
+            terraform state rm "$r" 2>/dev/null || true
+          done
+        env:
+          ARM_USE_AZUREAD: true
+
       - name: Terraform Format
         run: terraform fmt -recursive
 
@@ -101,57 +121,29 @@ jobs:
           echo "=== cert-manager challenges ==="
           kubectl get challenges -A
           echo ""
-          echo "=== SpinnakerService status ==="
-          kubectl get spinsvc -n spinnaker -o yaml 2>/dev/null | head -80 || true
+          echo "=== Halyard pod logs (last 100) ==="
+          kubectl logs -n spinnaker -l app=halyard --tail=100 2>/dev/null || true
           echo ""
           echo "=== Gate pod logs (last 100) ==="
           kubectl logs -n spinnaker -l cluster=spin-gate --tail=100 2>/dev/null || true
           echo ""
-          echo "=== Gate gate.yml ==="
-          kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/gate.yml 2>/dev/null || true
           echo "=== Gate gate-local.yml ==="
           kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/gate-local.yml 2>/dev/null || true
-          echo "=== Gate spinnaker.yml ==="
-          kubectl exec -n spinnaker deploy/spin-gate -- cat /opt/spinnaker/config/spinnaker.yml 2>/dev/null | head -40 || true
           echo "=== Gate env vars ==="
-          kubectl exec -n spinnaker deploy/spin-gate -- env 2>/dev/null | grep -i "secret\|oauth\|tenant\|client\|spring\|profile" || true
-          echo "=== Deck settings-local.js ==="
-          kubectl exec -n spinnaker deploy/spin-deck -- cat /opt/deck/html/settings.js 2>/dev/null | head -30 || true
+          kubectl exec -n spinnaker deploy/spin-gate -- env 2>/dev/null | grep -i "oauth\|spring\|session" || true
           echo "=== Gate service details ==="
           kubectl describe svc spin-gate -n spinnaker 2>/dev/null || true
           echo ""
-          echo "=== Deck service details ==="
-          kubectl describe svc spin-deck -n spinnaker 2>/dev/null || true
-          echo ""
           echo "=== Gate login curl test ==="
-          kubectl run -n spinnaker curl-test --rm -i --restart=Never --image=curlimages/curl -- -sS -o /dev/null -D - "http://spin-gate.spinnaker:443/gate/login" 2>&1 | head -20 || true
-          echo ""
-          echo "=== Gate startup logs (first 50) ==="
-          kubectl logs -n spinnaker -l cluster=spin-gate --tail=999999 2>/dev/null | head -50 || true
+          kubectl run -n spinnaker curl-test --rm -i --restart=Never --image=curlimages/curl -- -sS -o /dev/null -D - "http://spin-gate.spinnaker:8084/gate/login" 2>&1 | head -20 || true
           echo ""
           echo "=== Gate OAuth2 error logs ==="
           kubectl logs -n spinnaker -l cluster=spin-gate --tail=999999 2>/dev/null | grep -iE "oauth|error|exception|401|403|redirect" | tail -30 || true
           echo ""
-          echo "=== Deck pod logs (last 30) ==="
-          kubectl logs -n spinnaker -l cluster=spin-deck --tail=30 2>/dev/null || true
+          echo "=== Clouddriver pod logs (last 40) ==="
+          kubectl logs -n spinnaker -l cluster=spin-clouddriver --tail=40 2>/dev/null || true
           echo ""
-          echo "=== Describe non-running pods ==="
-          echo "=== Clouddriver pod logs (last 80) ==="
-          kubectl logs -n spinnaker -l cluster=spin-clouddriver --tail=80 2>/dev/null || true
-          echo ""
-          echo "=== Rosco pod logs (last 40) ==="
-          kubectl logs -n spinnaker -l cluster=spin-rosco --tail=40 2>/dev/null || true
-          echo ""
-          echo "=== Halyard pod logs (last 80) ==="
-          kubectl logs -n spinnaker spinnaker-spinnaker-halyard-0 --tail=80 2>/dev/null || true
-          echo ""
-          echo "=== Spinnaker Operator logs ==="
-          kubectl logs -n spinnaker-operator -l name=spinnaker-operator -c spinnaker-operator --tail=50 2>/dev/null || true
-          echo ""
-          echo "=== Halyard sidecar logs (operator pod) ==="
-          kubectl logs -n spinnaker-operator -l name=spinnaker-operator -c halyard --tail=80 2>/dev/null || true
-          echo ""
-          for ns in ingress-nginx teleport argocd cert-manager spinnaker-operator; do
+          for ns in ingress-nginx teleport argocd cert-manager; do
             for pod in $(kubectl get pods -n $ns --no-headers 2>/dev/null | grep -v Running | grep -v Completed | awk '{print $1}'); do
               echo "--- $ns/$pod ---"
               kubectl describe pod $pod -n $ns | tail -30

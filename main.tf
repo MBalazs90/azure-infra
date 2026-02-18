@@ -531,59 +531,12 @@ resource "cloudflare_record" "spinnaker" {
   allow_overwrite = true
 }
 
-# --- Spinnaker Operator ---
+# --- Spinnaker via OpsMx Helm Chart (standalone Halyard) ---
 
-resource "kubernetes_namespace" "spinnaker_operator" {
-  metadata {
-    name = "spinnaker-operator"
-  }
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_crd" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/crds/spinnaker.io_spinnakerservices.yaml")
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_accounts_crd" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/crds/spinnaker.io_spinnakeraccounts.yaml")
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_sa" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/cluster/service_account.yaml")
-  depends_on = [kubernetes_namespace.spinnaker_operator]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_role" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/cluster/role.yaml")
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_rolebinding" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/cluster/role_binding.yaml")
-  depends_on = [kubectl_manifest.spinnaker_operator_sa, kubectl_manifest.spinnaker_operator_role]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_deployment" {
-  yaml_body = file("${path.module}/manifests/spinnaker-operator/cluster/deployment.yaml")
-  depends_on = [
-    kubectl_manifest.spinnaker_operator_crd,
-    kubectl_manifest.spinnaker_operator_accounts_crd,
-    kubectl_manifest.spinnaker_operator_rolebinding,
-    kubectl_manifest.spinnaker_operator_service,
-  ]
-}
-
-resource "kubectl_manifest" "spinnaker_operator_service" {
-  yaml_body  = file("${path.module}/manifests/spinnaker-operator/cluster/service.yaml")
-  depends_on = [kubernetes_namespace.spinnaker_operator]
-}
-
-# Wait for operator deployment to be ready (webhook must be serving)
-resource "null_resource" "wait_for_operator" {
+# One-time cleanup of Spinnaker Operator remnants from the cluster
+resource "null_resource" "cleanup_operator" {
   triggers = {
-    deployment_yaml = filemd5("${path.module}/manifests/spinnaker-operator/cluster/deployment.yaml")
+    migration = "operator-to-halyard-v1"
   }
 
   provisioner "local-exec" {
@@ -592,12 +545,28 @@ resource "null_resource" "wait_for_operator" {
       set -euo pipefail
       az login --identity --allow-no-subscriptions
       az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
-      echo "Waiting for spinnaker-operator deployment to be ready..."
-      kubectl rollout status deployment/spinnaker-operator -n spinnaker-operator --timeout=300s
+
+      # Remove finalizers from SpinnakerService CRs to prevent hang
+      kubectl get spinnakerservice -n spinnaker -o name 2>/dev/null | while read cr; do
+        kubectl patch "$cr" -n spinnaker --type=merge -p '{"metadata":{"finalizers":null}}' 2>/dev/null || true
+      done
+
+      # Delete SpinnakerService CRs and operator
+      kubectl delete spinnakerservice --all -n spinnaker --timeout=30s 2>/dev/null || true
+      kubectl delete deployment spinnaker-operator -n spinnaker-operator --timeout=30s 2>/dev/null || true
+
+      # Delete validating webhooks
+      kubectl get validatingwebhookconfiguration -o name 2>/dev/null | grep -i spinnaker | xargs -r kubectl delete --ignore-not-found || true
+
+      # Delete CRDs and operator namespace
+      kubectl delete crd spinnakerservices.spinnaker.io spinnakeraccounts.spinnaker.io --timeout=60s 2>/dev/null || true
+      kubectl delete namespace spinnaker-operator --timeout=60s 2>/dev/null || true
+
+      echo "Operator cleanup complete"
     EOT
   }
 
-  depends_on = [kubectl_manifest.spinnaker_operator_deployment]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 # Azure Cache for Redis for Spinnaker
@@ -656,69 +625,84 @@ resource "kubernetes_secret" "spinnaker_oauth2" {
   depends_on = [kubernetes_namespace.spinnaker]
 }
 
-# SpinnakerService CRD — declarative Spinnaker configuration
-# Applied via null_resource to control webhook deletion timing
-resource "local_file" "spinnakerservice_yaml" {
-  filename = "${path.module}/generated-spinnakerservice.yaml"
-  content  = <<-YAML
-    apiVersion: spinnaker.io/v1alpha2
-    kind: SpinnakerService
-    metadata:
-      name: spinnaker
-      namespace: spinnaker
-    spec:
-      spinnakerConfig:
-        config:
-          version: 2025.4.1
-          persistentStorage:
-            persistentStoreType: azs
-            azs:
-              storageAccountName: ${data.azurerm_storage_account.tfstate.name}
-              storageAccountKey: encrypted:k8s!n:spinnaker-azs!k:storageAccountKey
-              storageContainerName: spinnaker
-          security:
-            authn:
-              oauth2:
-                enabled: true
-                provider: AZURE
-                client:
-                  clientId: ${azuread_application.spinnaker.client_id}
-                  clientSecret: encrypted:k8s!n:spinnaker-oauth2!k:clientSecret
-            uiSecurity:
-              overrideBaseUrl: https://${var.spinnaker_hostname}
-            apiSecurity:
-              overrideBaseUrl: https://${var.spinnaker_hostname}/gate
-              corsAccessPattern: https://${var.spinnaker_hostname}
-        profiles:
-          gate:
+resource "helm_release" "spinnaker" {
+  name             = "spinnaker"
+  repository       = "https://opsmx.github.io/spinnaker-helm/"
+  chart            = "spinnaker"
+  namespace        = "spinnaker"
+  create_namespace = false
+  version          = "2.2.20"
+  timeout          = 900
+
+  depends_on = [
+    null_resource.cleanup_operator,
+    azurerm_kubernetes_cluster.aks,
+    kubernetes_namespace.spinnaker,
+    azurerm_redis_cache.spinnaker,
+    kubernetes_secret.spinnaker_azs,
+    kubernetes_secret.spinnaker_oauth2,
+    helm_release.nginx_ingress,
+    helm_release.cert_manager,
+    kubectl_manifest.cluster_issuer_prod,
+  ]
+
+  values = [
+    <<-EOT
+    halyard:
+      spinnakerVersion: "2025.4.1"
+      image:
+        repository: us-docker.pkg.dev/spinnaker-community/docker/halyard
+        tag: "1.70.0"
+      persistence:
+        enabled: true
+
+      # Set UI/API base URLs (do NOT use hal config security authn oauth2 — generates old-style properties)
+      additionalScripts:
+        enabled: true
+        create: true
+        data:
+          configure_security.sh: |
+            $HAL_COMMAND config security ui edit \
+              --override-base-url "https://${var.spinnaker_hostname}"
+            $HAL_COMMAND config security api edit \
+              --override-base-url "https://${var.spinnaker_hostname}/gate" \
+              --cors-access-pattern "https://${var.spinnaker_hostname}"
+
+      # Spring Boot 3 OAuth2 config for Gate (new property names)
+      additionalProfileConfigMaps:
+        data:
+          gate-local.yml: |
             spring:
               security:
                 oauth2:
                   client:
                     registration:
                       azure:
-                        client-id: ${azuread_application.spinnaker.client_id}
-                        client-secret: encrypted:k8s!n:spinnaker-oauth2!k:clientSecret
+                        client-id: "${azuread_application.spinnaker.client_id}"
+                        client-secret: "${azuread_application_password.spinnaker.value}"
                         scope: openid,profile,email
-                        redirect-uri: https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure
+                        redirect-uri: "https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure"
                         authorization-grant-type: authorization_code
                     provider:
                       azure:
-                        authorization-uri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize
-                        token-uri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token
+                        authorization-uri: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize"
+                        token-uri: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token"
+                        jwk-set-uri: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
                         user-name-attribute: name
-                        jwk-set-uri: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys
             security:
-              redirectUrl: https://${var.spinnaker_hostname}
-              redirectHostPattern: ".*"
               oauth2:
+                enabled: true
+                client:
+                  clientId: "${azuread_application.spinnaker.client_id}"
                 userInfoMapping:
                   email: email
                   firstName: given_name
                   lastName: family_name
                   username: name
+              redirectUrl: "https://${var.spinnaker_hostname}"
+              redirectHostPattern: ".*"
             cors:
-              allowedOriginsPattern: https://${var.spinnaker_hostname}
+              allowedOriginsPattern: "https://${var.spinnaker_hostname}"
             server:
               servlet:
                 context-path: /gate
@@ -729,124 +713,66 @@ resource "local_file" "spinnakerservice_yaml" {
                 protocolHeader: X-Forwarded-Proto
                 remoteIpHeader: X-Forwarded-For
                 internalProxies: ".*"
-        service-settings:
-          redis:
-            overrideBaseUrl: rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}
-          igor:
-            env:
-              JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
-          gate:
-            env:
-              SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_CLIENT_ID: ${azuread_application.spinnaker.client_id}
-              SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_CLIENT_SECRET: encrypted:k8s!n:spinnaker-oauth2!k:clientSecret
-              SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: openid,profile,email
-              SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_REDIRECT_URI: https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure
-              SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_AUTHORIZATION_GRANT_TYPE: authorization_code
-              SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_AUTHORIZATION_URI: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize
-              SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_TOKEN_URI: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token
-              SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: name
-              SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI: https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys
-            kubernetes:
-              readinessProbe:
-                exec:
-                  command: ["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]
-      expose:
-        type: service
-        service:
-          type: ClusterIP
-  YAML
-}
 
-resource "null_resource" "spinnakerservice" {
-  triggers = {
-    config_hash = local_file.spinnakerservice_yaml.content_md5
-  }
+      # Service settings: Redis, Gate env vars, session fixes
+      additionalServiceSettings:
+        redis.yml:
+          overrideBaseUrl: "rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}"
+          skipLifeCycleManagement: true
+        gate.yml:
+          env:
+            SPRING_SESSION_STORE_TYPE: "none"
+            SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI: "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys"
+            SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI: ""
+            SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE: "name"
+            SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: "openid,profile,email"
+          kubernetes:
+            readinessProbe:
+              exec:
+                command: ["wget","--no-check-certificate","--spider","-q","http://localhost:8084/gate/health"]
+        clouddriver.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
+        echo.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
+        front50.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
+        igor.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
+            JAVA_OPTS: "-XX:MaxRAMPercentage=50.0 --add-opens java.base/sun.net=ALL-UNNAMED"
+        orca.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
+        rosco.yml:
+          env:
+            SPRING_SESSION_REDIS_CONFIGURE_ACTION: "none"
 
-  provisioner "local-exec" {
-    interpreter = ["/bin/bash", "-c"]
-    command     = <<-EOT
-      set -euo pipefail
-      az login --identity --allow-no-subscriptions
-      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
+    # Disable bundled Redis and MinIO (using Azure services)
+    redis:
+      enabled: false
+    minio:
+      enabled: false
 
-      # Delete all spinnaker validating webhooks to avoid 405/502 from halyard sidecar
-      echo "Removing spinnaker admission webhooks..."
-      kubectl get validatingwebhookconfiguration -o name 2>/dev/null | grep -i spinnaker | xargs -r kubectl delete --ignore-not-found || true
+    # Azure Blob Storage for front50
+    azs:
+      enabled: true
+      storageAccountName: "${data.azurerm_storage_account.tfstate.name}"
+      accessKey: "${data.azurerm_storage_account.tfstate.primary_access_key}"
+      containerName: "spinnaker"
 
-      # Clean up leftover resources from old Helm charts (Redis + MinIO)
-      echo "Cleaning up leftover Redis/MinIO resources..."
-      kubectl delete statefulset spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete pvc -l app.kubernetes.io/name=redis -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete svc spinnaker-redis-headless spinnaker-redis-master spinnaker-redis-replicas -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete deployment spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete svc spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete pvc spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
-      kubectl delete secret spinnaker-minio -n spinnaker --ignore-not-found 2>/dev/null || true
-      sleep 5
+    # Disable chart-managed ingresses (we manage them separately)
+    ingress:
+      enabled: false
+    ingressGate:
+      enabled: false
 
-      # Restart operator to pick up any CRD changes
-      echo "Restarting operator..."
-      kubectl rollout restart deployment/spinnaker-operator -n spinnaker-operator 2>/dev/null || true
-      kubectl rollout status deployment/spinnaker-operator -n spinnaker-operator --timeout=120s 2>/dev/null || true
-
-      echo "Applying SpinnakerService..."
-      kubectl apply -f ${path.module}/generated-spinnakerservice.yaml
-      echo "SpinnakerService applied successfully"
-
-      # Wait for operator to create/update Spinnaker deployments
-      echo "Waiting 60s for operator to process CRD..."
-      sleep 60
-
-      # Scale down operator to prevent it from overwriting our env var overrides.
-      # The operator's Halyard sidecar returns 500 and keeps reverting deployment specs.
-      echo "Scaling down operator to prevent config overwrites..."
-      kubectl scale deployment/spinnaker-operator -n spinnaker-operator --replicas=0
-      sleep 5
-
-      # Override critical settings via env vars (Spring Boot env vars > YAML config).
-
-      # Inject Azure Redis URL on all services except Gate (Gate gets it below in one call)
-      REDIS_URL="rediss://:${urlencode(azurerm_redis_cache.spinnaker.primary_access_key)}@${azurerm_redis_cache.spinnaker.hostname}:${azurerm_redis_cache.spinnaker.ssl_port}"
-      echo "Injecting Redis connection URL on Spinnaker services..."
-      for deploy in spin-clouddriver spin-echo spin-front50 spin-igor spin-orca spin-rosco; do
-        kubectl set env "deployment/$deploy" -n spinnaker \
-          REDIS_CONNECTION="$REDIS_URL" \
-          SPRING_SESSION_REDIS_CONFIGURE_ACTION=none \
-          2>/dev/null || true
-      done
-
-      # Inject ALL Gate env vars in a single call to avoid multiple revisions
-      echo "Injecting Gate env vars (Redis + OAuth2 + Session fix)..."
-      kubectl set env deployment/spin-gate -n spinnaker \
-        REDIS_CONNECTION="$REDIS_URL" \
-        SPRING_SESSION_STORE_TYPE=none \
-        SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_JWK_SET_URI="https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/discovery/v2.0/keys" \
-        SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_INFO_URI= \
-        SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_AZURE_USER_NAME_ATTRIBUTE="name" \
-        SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE="openid,profile,email" \
-        2>/dev/null || true
-
-      # Restart all services to pick up env var changes
-      echo "Restarting all Spinnaker deployments..."
-      for deploy in spin-clouddriver spin-echo spin-front50 spin-gate spin-igor spin-orca spin-rosco; do
-        kubectl rollout restart "deployment/$deploy" -n spinnaker 2>/dev/null || true
-      done
-      echo "Waiting for Gate rollout..."
-      kubectl rollout status deployment/spin-gate -n spinnaker --timeout=180s 2>/dev/null || true
-      echo "Waiting for Clouddriver rollout..."
-      kubectl rollout status deployment/spin-clouddriver -n spinnaker --timeout=180s 2>/dev/null || true
+    # Use in-cluster service account
+    kubeConfig:
+      enabled: false
     EOT
-  }
-
-  depends_on = [
-    null_resource.wait_for_operator,
-    azurerm_redis_cache.spinnaker,
-    kubernetes_secret.spinnaker_azs,
-    kubernetes_secret.spinnaker_oauth2,
-    helm_release.nginx_ingress,
-    helm_release.cert_manager,
-    kubectl_manifest.cluster_issuer_prod,
-    local_file.spinnakerservice_yaml,
   ]
 }
 
@@ -876,10 +802,10 @@ resource "kubectl_manifest" "spinnaker_ingress" {
                   service:
                     name: spin-deck
                     port:
-                      number: 443
+                      number: 9000
   YAML
 
-  depends_on = [null_resource.spinnakerservice]
+  depends_on = [helm_release.spinnaker]
 }
 
 resource "kubectl_manifest" "spinnaker_gate_ingress" {
@@ -908,10 +834,10 @@ resource "kubectl_manifest" "spinnaker_gate_ingress" {
                   service:
                     name: spin-gate
                     port:
-                      number: 443
+                      number: 8084
   YAML
 
-  depends_on = [null_resource.spinnakerservice]
+  depends_on = [helm_release.spinnaker]
 }
 
 # Intercept Gate's default post-logout redirect and send to Azure AD logout
@@ -940,10 +866,10 @@ resource "kubectl_manifest" "spinnaker_logout_redirect" {
                   service:
                     name: spin-gate
                     port:
-                      number: 443
+                      number: 8084
   YAML
 
-  depends_on = [null_resource.spinnakerservice]
+  depends_on = [helm_release.spinnaker]
 }
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
