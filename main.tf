@@ -530,19 +530,21 @@ resource "null_resource" "vmss_update_instances" {
 
 # Cloudflare DNS records
 resource "cloudflare_record" "argocd" {
-  zone_id = var.cloudflare_zone_id
-  name    = "argocd"
-  value   = azurerm_public_ip.nginx_ingress.ip_address
-  type    = "A"
-  proxied = false
+  zone_id         = var.cloudflare_zone_id
+  name            = "argocd"
+  value           = azurerm_public_ip.nginx_ingress.ip_address
+  type            = "A"
+  proxied         = false
+  allow_overwrite = true
 }
 
 resource "cloudflare_record" "spinnaker" {
-  zone_id = var.cloudflare_zone_id
-  name    = "spinnaker"
-  value   = azurerm_public_ip.nginx_ingress.ip_address
-  type    = "A"
-  proxied = false
+  zone_id         = var.cloudflare_zone_id
+  name            = "spinnaker"
+  value           = azurerm_public_ip.nginx_ingress.ip_address
+  type            = "A"
+  proxied         = false
+  allow_overwrite = true
 }
 
 # --- Spinnaker Operator ---
@@ -639,6 +641,13 @@ resource "azurerm_storage_container" "spinnaker" {
   container_access_type = "private"
 }
 
+resource "kubernetes_namespace" "spinnaker" {
+  metadata {
+    name = "spinnaker"
+  }
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
 # Storage account key secret for Spinnaker front50 AZS access
 resource "kubernetes_secret" "spinnaker_azs" {
   metadata {
@@ -648,7 +657,7 @@ resource "kubernetes_secret" "spinnaker_azs" {
   data = {
     storageAccountKey = data.azurerm_storage_account.tfstate.primary_access_key
   }
-  depends_on = [azurerm_kubernetes_cluster.aks]
+  depends_on = [kubernetes_namespace.spinnaker]
 }
 
 # OAuth2 client secret for Spinnaker operator encrypted secret reference
@@ -660,7 +669,7 @@ resource "kubernetes_secret" "spinnaker_oauth2" {
   data = {
     clientSecret = azuread_application_password.spinnaker.value
   }
-  depends_on = [azurerm_kubernetes_cluster.aks]
+  depends_on = [kubernetes_namespace.spinnaker]
 }
 
 # SpinnakerService CRD — declarative Spinnaker configuration
