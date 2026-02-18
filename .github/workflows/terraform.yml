@@ -56,8 +56,10 @@ jobs:
           mkdir -p ~/bin
           curl -sL https://get.helm.sh/helm-v3.14.0-linux-amd64.tar.gz | tar xz -C /tmp && cp /tmp/linux-amd64/helm ~/bin/
           export PATH=~/bin:$PATH
-          helm uninstall spinnaker -n spinnaker 2>/dev/null || true
-          kubectl delete job spinnaker-install-using-hal -n spinnaker --ignore-not-found 2>/dev/null || true
+          # Delete stuck hook job FIRST (helm uninstall hangs if hook pod is pending)
+          kubectl delete job -n spinnaker -l heritage=Helm --ignore-not-found --force --grace-period=0 2>/dev/null || true
+          kubectl delete pod -n spinnaker -l job-name=spinnaker-install-using-hal --force --grace-period=0 2>/dev/null || true
+          helm uninstall spinnaker -n spinnaker --no-hooks 2>/dev/null || true
           kubectl delete pvc halyard-home-spinnaker-spinnaker-halyard-0 -n spinnaker --ignore-not-found 2>/dev/null || true
         env:
           ARM_USE_AZUREAD: true
