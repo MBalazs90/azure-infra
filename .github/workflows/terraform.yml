@@ -30,6 +30,23 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
+      - name: Force-unlock state (if locked by a previous cancelled run)
+        run: |
+          LOCK_ID=$(terraform plan -detailed-exitcode -no-color 2>&1 | grep -oP 'ID:\s+\K[0-9a-f-]+' || true)
+          if [ -n "$LOCK_ID" ]; then
+            echo "State locked with ID $LOCK_ID — force-unlocking"
+            terraform force-unlock -force "$LOCK_ID"
+          fi
+        env:
+          TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+          TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+          TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+          TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+
       - name: Terraform Format
         run: terraform fmt -recursive
 

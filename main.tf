@@ -710,8 +710,12 @@ resource "helm_release" "spinnaker" {
                 remoteIpHeader: X-Forwarded-For
                 internalProxies: ".*"
 
-      # Service settings: Gate env vars
+      # Service settings: Redis, Gate env vars
       additionalServiceSettings:
+        # Explicit bundled Redis URL (overwrite stale Azure Redis URL in Halyard PVC)
+        redis.yml:
+          overrideBaseUrl: "redis://spinnaker-redis-master:6379"
+          skipLifeCycleManagement: true
         gate.yml:
           env:
             MANAGEMENT_ENDPOINTS_WEB_BASE_PATH: "/"
