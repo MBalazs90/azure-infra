@@ -616,17 +616,17 @@ resource "kubernetes_secret" "spinnaker_oauth2" {
 # is broken — all versioned tags removed from Docker Hub)
 resource "kubernetes_deployment" "spinnaker_redis" {
   metadata {
-    name      = "spinnaker-redis"
+    name      = "spin-redis"
     namespace = "spinnaker"
   }
   spec {
     replicas = 1
     selector {
-      match_labels = { app = "spinnaker-redis" }
+      match_labels = { app = "spin-redis" }
     }
     template {
       metadata {
-        labels = { app = "spinnaker-redis" }
+        labels = { app = "spin-redis" }
       }
       spec {
         container {
@@ -645,11 +645,11 @@ resource "kubernetes_deployment" "spinnaker_redis" {
 
 resource "kubernetes_service" "spinnaker_redis" {
   metadata {
-    name      = "spinnaker-redis"
+    name      = "spin-redis"
     namespace = "spinnaker"
   }
   spec {
-    selector = { app = "spinnaker-redis" }
+    selector = { app = "spin-redis" }
     port {
       port        = 6379
       target_port = 6379
@@ -755,7 +755,7 @@ resource "helm_release" "spinnaker" {
       # Service settings: Redis, Gate env vars
       additionalServiceSettings:
         redis.yml:
-          overrideBaseUrl: "redis://spinnaker-redis:6379"
+          overrideBaseUrl: "redis://spin-redis:6379"
           skipLifeCycleManagement: true
         gate.yml:
           env:
@@ -826,7 +826,7 @@ resource "null_resource" "spinnaker_post_deploy" {
       # Fix 1: Force correct Redis URL on Halyard's PVC (old Azure Cache URL persists)
       echo "Overwriting redis.yml on Halyard PVC..."
       kubectl exec -n spinnaker "$HAL_POD" -- bash -c \
-        'mkdir -p /home/spinnaker/.hal/default/service-settings && printf "overrideBaseUrl: redis://spinnaker-redis:6379\nskipLifeCycleManagement: true\n" > /home/spinnaker/.hal/default/service-settings/redis.yml'
+        'mkdir -p /home/spinnaker/.hal/default/service-settings && printf "overrideBaseUrl: redis://spin-redis:6379\nskipLifeCycleManagement: true\n" > /home/spinnaker/.hal/default/service-settings/redis.yml'
 
       # Show what's on the PVC for debugging
       echo "Current redis.yml on PVC:"
