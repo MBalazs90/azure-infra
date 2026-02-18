@@ -771,7 +771,8 @@ resource "helm_release" "spinnaker" {
             SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_AZURE_SCOPE: "openid,profile,email"
           kubernetes:
             readinessProbe:
-              tcpSocket:
+              httpGet:
+                path: /gate/health
                 port: 8084
               initialDelaySeconds: 60
               periodSeconds: 10
@@ -849,6 +850,11 @@ resource "null_resource" "spinnaker_post_deploy" {
         echo "Setting SERVICES_REDIS_BASEURL on spin-$SVC..."
         kubectl set env deployment/spin-$SVC -n spinnaker "SERVICES_REDIS_BASEURL=$REDIS_URL" 2>/dev/null || true
       done
+
+      # Fix 3: Patch Gate readiness probe to /gate/health (context-path is /gate)
+      echo "Patching Gate readiness probe to /gate/health..."
+      kubectl patch deployment spin-gate -n spinnaker --type=json -p \
+        '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/gate/health","port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]' 2>/dev/null || true
 
       # Wait for all services to roll out (env change triggers rollouts)
       for SVC in clouddriver rosco echo front50 igor orca gate; do
