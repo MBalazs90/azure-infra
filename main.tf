@@ -836,13 +836,20 @@ resource "null_resource" "spinnaker_post_deploy" {
       echo "Running hal deploy apply..."
       kubectl exec -n spinnaker "$HAL_POD" -- hal deploy apply --no-validate 2>&1 | tail -30 || true
 
-      # Wait for services to roll out
-      echo "Waiting for Clouddriver rollout..."
-      kubectl rollout status deployment/spin-clouddriver -n spinnaker --timeout=300s 2>/dev/null || true
-      echo "Waiting for Rosco rollout..."
-      kubectl rollout status deployment/spin-rosco -n spinnaker --timeout=300s 2>/dev/null || true
+      # Force restart services that hal deploy didn't update (stale pods with old Redis URL)
+      for SVC in clouddriver rosco echo front50 igor orca; do
+        echo "Restarting spin-$SVC..."
+        kubectl rollout restart deployment/spin-$SVC -n spinnaker 2>/dev/null || true
+      done
+
+      # Wait for backend services to become ready
+      for SVC in clouddriver rosco; do
+        echo "Waiting for spin-$SVC rollout..."
+        kubectl rollout status deployment/spin-$SVC -n spinnaker --timeout=300s 2>/dev/null || true
+      done
 
       # Fix 2: Patch Gate readiness probe (Halyard hardcodes /health, context-path is /gate)
+      # then restart Gate so it picks up the new probe AND connects to now-healthy backends
       echo "Patching Gate readiness probe to tcpSocket..."
       kubectl patch deployment spin-gate -n spinnaker --type=json -p \
         '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"tcpSocket":{"port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]'
