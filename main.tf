@@ -376,7 +376,7 @@ resource "helm_release" "teleport" {
 resource "null_resource" "teleport_setup" {
   triggers = {
     teleport_release_id = helm_release.teleport.id
-    setup_script_hash   = "v2-kube-admin"
+    setup_script_hash   = "v3-recreate-admin"
   }
 
   provisioner "local-exec" {
@@ -422,11 +422,11 @@ resource "null_resource" "teleport_setup" {
             '*': '*'
       ROLE
 
-      # Create admin user with kube-admin role (ignore error if already exists)
+      # Remove existing admin user (if any) and recreate to get fresh signup URL
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
-        tctl users add admin --roles=access,editor,kube-admin --logins=root,azureuser || \
+        tctl users rm admin || true
       kubectl exec -n teleport deploy/teleport-cluster-auth -- \
-        tctl users update admin --set-roles=access,editor,kube-admin --set-logins=root,azureuser || true
+        tctl users add admin --roles=access,editor,kube-admin --logins=root,azureuser
     EOT
   }
 
