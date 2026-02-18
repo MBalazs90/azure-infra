@@ -36,9 +36,6 @@ jobs:
       - name: Terraform Validate
         run: terraform validate
 
-      - name: Force-unlock stale state lock
-        run: terraform force-unlock -force bf74c498-1565-a2f6-4e15-0f19ab7008bf || true
-
       - name: Terraform Plan
         run: terraform plan -out=tfplan
         env:

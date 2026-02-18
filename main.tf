@@ -51,22 +51,6 @@ provider "cloudflare" {
 
 provider "azuread" {}
 
-# One-time imports for resources that survived the failed destroy but were removed from state
-import {
-  to = azurerm_public_ip.nginx_ingress
-  id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/rg-network/providers/Microsoft.Network/publicIPAddresses/pip-nginx-ingress"
-}
-
-import {
-  to = azurerm_redis_cache.spinnaker
-  id = "/subscriptions/${data.azurerm_client_config.current.subscription_id}/resourceGroups/rg-network/providers/Microsoft.Cache/redis/redis-spinnaker"
-}
-
-import {
-  to = azurerm_storage_container.spinnaker
-  id = "https://tfstatew27h0c4b.blob.core.windows.net/spinnaker"
-}
-
 locals {
   # Use admin kubeconfig so Terraform bypasses Entra ID auth during apply
   kube_config = {
