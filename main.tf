@@ -666,6 +666,7 @@ resource "helm_release" "spinnaker" {
   create_namespace = false
   version          = "2.2.20"
   timeout          = 900
+  wait_for_jobs    = false  # Install job's hal deploy apply generates invalid specs; we fix in post-deploy
 
   depends_on = [
     null_resource.cleanup_operator,
