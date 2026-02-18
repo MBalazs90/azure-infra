@@ -794,9 +794,9 @@ resource "helm_release" "spinnaker" {
   ]
 }
 
-# Restart Gate whenever the Helm release changes so gate-local.yml updates take effect.
-# (Halyard doesn't rolling-restart Gate on config-only changes; this forces it.)
-resource "null_resource" "restart_gate" {
+# Post-deploy fixes: Halyard's PVC persists stale config and it hardcodes /health readiness probe.
+# This resource runs after every Helm revision to fix both issues.
+resource "null_resource" "spinnaker_post_deploy" {
   triggers = {
     helm_revision = helm_release.spinnaker.metadata[0].revision
   }
@@ -816,9 +816,34 @@ resource "null_resource" "restart_gate" {
       fi
       az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
       kubelogin convert-kubeconfig -l msi
-      # Halyard hardcodes readiness probe to /health but context-path is /gate, AND
-      # Halyard strips "management" key from gate-local.yml so downstream health check can't be disabled.
-      # Use tcpSocket probe instead — Gate is "ready" when it accepts connections on port 8084.
+
+      HAL_POD="spinnaker-spinnaker-halyard-0"
+
+      # Wait for any existing install job to complete first
+      echo "Waiting for install job to complete..."
+      kubectl wait --for=condition=complete job/spinnaker-install-using-hal -n spinnaker --timeout=600s 2>/dev/null || true
+
+      # Fix 1: Force correct Redis URL on Halyard's PVC (old Azure Cache URL persists)
+      echo "Overwriting redis.yml on Halyard PVC..."
+      kubectl exec -n spinnaker "$HAL_POD" -- bash -c \
+        'mkdir -p /home/spinnaker/.hal/default/service-settings && printf "overrideBaseUrl: redis://spinnaker-redis:6379\nskipLifeCycleManagement: true\n" > /home/spinnaker/.hal/default/service-settings/redis.yml'
+
+      # Show what's on the PVC for debugging
+      echo "Current redis.yml on PVC:"
+      kubectl exec -n spinnaker "$HAL_POD" -- cat /home/spinnaker/.hal/default/service-settings/redis.yml || true
+
+      # Re-deploy all services with correct Redis config
+      echo "Running hal deploy apply..."
+      kubectl exec -n spinnaker "$HAL_POD" -- hal deploy apply --no-validate 2>&1 | tail -30 || true
+
+      # Wait for services to roll out
+      echo "Waiting for Clouddriver rollout..."
+      kubectl rollout status deployment/spin-clouddriver -n spinnaker --timeout=300s 2>/dev/null || true
+      echo "Waiting for Rosco rollout..."
+      kubectl rollout status deployment/spin-rosco -n spinnaker --timeout=300s 2>/dev/null || true
+
+      # Fix 2: Patch Gate readiness probe (Halyard hardcodes /health, context-path is /gate)
+      echo "Patching Gate readiness probe to tcpSocket..."
       kubectl patch deployment spin-gate -n spinnaker --type=json -p \
         '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"tcpSocket":{"port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]'
       kubectl rollout status deployment/spin-gate -n spinnaker --timeout=300s
