@@ -836,16 +836,26 @@ resource "null_resource" "spinnaker_post_deploy" {
       echo "Running hal deploy apply..."
       kubectl exec -n spinnaker "$HAL_POD" -- hal deploy apply --no-validate 2>&1 | tail -30 || true
 
-      # Force restart services that hal deploy didn't update (stale pods with old Redis URL)
+      # Force restart ALL services so they pick up the correct Redis URL
       for SVC in clouddriver rosco echo front50 igor orca; do
         echo "Restarting spin-$SVC..."
         kubectl rollout restart deployment/spin-$SVC -n spinnaker 2>/dev/null || true
       done
 
-      # Wait for backend services to become ready
-      for SVC in clouddriver rosco; do
+      # Wait for all backend services to become ready
+      for SVC in clouddriver rosco echo front50 igor orca; do
         echo "Waiting for spin-$SVC rollout..."
         kubectl rollout status deployment/spin-$SVC -n spinnaker --timeout=300s 2>/dev/null || true
+      done
+
+      # Verify no service is still connecting to old Azure Redis
+      echo "Verifying Redis connections..."
+      for SVC in clouddriver rosco echo front50 igor orca gate; do
+        POD=$(kubectl get pod -n spinnaker -l cluster=spin-$SVC -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)
+        if [ -n "$POD" ]; then
+          REDIS_ENV=$(kubectl exec -n spinnaker "$POD" -- env 2>/dev/null | grep -i redis || true)
+          echo "  spin-$SVC: $REDIS_ENV"
+        fi
       done
 
       # Fix 2: Patch Gate readiness probe (Halyard hardcodes /health, context-path is /gate)
