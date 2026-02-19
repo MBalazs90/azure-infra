@@ -26,6 +26,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
 - Karpenter controller with Azure workload identity and RBAC on node resource group
 - Default Karpenter `AKSNodeClass` + `NodePool` pinned to `Standard_D4s_v3`
+- Additional Karpenter `spot` NodePool (`Standard_D4s_v3`) for interruptible workloads
 - Dedicated `subnet-karpenter` subnet for Karpenter-provisioned nodes
 - Velero scheduled backups to Azure Blob Storage (AAD workload identity)
 - Datadog Operator + DatadogAgent CR deployment (optional toggle)
