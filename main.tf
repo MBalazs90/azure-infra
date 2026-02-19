@@ -623,6 +623,33 @@ resource "kubernetes_service" "spinnaker_redis" {
   depends_on = [kubernetes_namespace.spinnaker]
 }
 
+# Pre-upgrade normalization: reset Gate readiness probe to Halyard-compatible form
+# before Helm upgrade hook runs. This avoids probe merge conflicts in hal deploy apply.
+resource "null_resource" "spinnaker_pre_upgrade" {
+  triggers = {
+    main_tf_hash       = filesha256("${path.module}/main.tf")
+    spinnaker_hostname = var.spinnaker_hostname
+  }
+
+  provisioner "local-exec" {
+    interpreter = ["/bin/bash", "-c"]
+    command     = <<-EOT
+      set -euo pipefail
+      az login --identity --allow-no-subscriptions
+      az aks get-credentials -g ${var.resource_group_name} -n ${var.aks_cluster_name} --admin --overwrite-existing
+
+      if kubectl get deployment spin-gate -n spinnaker >/dev/null 2>&1; then
+        echo "Normalizing spin-gate readiness probe to exec /health before Helm upgrade"
+        kubectl patch deployment spin-gate -n spinnaker --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/health"]},"initialDelaySeconds":60}}]}}}}' || true
+      else
+        echo "spin-gate deployment not present yet; skipping pre-upgrade normalization"
+      fi
+    EOT
+  }
+
+  depends_on = [azurerm_kubernetes_cluster.aks, kubernetes_namespace.spinnaker]
+}
+
 resource "helm_release" "spinnaker" {
   name             = "spinnaker"
   repository       = "https://opsmx.github.io/spinnaker-helm/"
@@ -637,6 +664,7 @@ resource "helm_release" "spinnaker" {
     null_resource.cleanup_operator,
     azurerm_kubernetes_cluster.aks,
     kubernetes_namespace.spinnaker,
+    null_resource.spinnaker_pre_upgrade,
     kubernetes_deployment.spinnaker_redis,
     kubernetes_service.spinnaker_redis,
     kubernetes_secret.spinnaker_azs,
