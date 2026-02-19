@@ -167,3 +167,21 @@ variable "karpenter_network_policy" {
   type        = string
   default     = ""
 }
+
+variable "velero_blob_container_name" {
+  description = "Azure Blob container name for Velero backups"
+  type        = string
+  default     = "velero"
+}
+
+variable "velero_backup_schedule" {
+  description = "Cron schedule for default Velero backup"
+  type        = string
+  default     = "0 2 * * *"
+}
+
+variable "velero_backup_ttl" {
+  description = "Retention TTL for default Velero backup schedule"
+  type        = string
+  default     = "168h"
+}

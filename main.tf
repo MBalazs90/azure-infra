@@ -59,6 +59,8 @@ locals {
     client_key             = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.client_key)
     cluster_ca_certificate = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.cluster_ca_certificate)
   }
+
+  velero_storage_account_name = "velero${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 18)}"
 }
 
 provider "helm" {
@@ -152,6 +154,49 @@ resource "azurerm_federated_identity_credential" "karpenter" {
   subject             = "system:serviceaccount:kube-system:karpenter-sa"
 
   depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
+resource "azurerm_storage_account" "velero" {
+  name                            = local.velero_storage_account_name
+  resource_group_name             = data.azurerm_resource_group.main.name
+  location                        = data.azurerm_resource_group.main.location
+  account_tier                    = "Standard"
+  account_replication_type        = "LRS"
+  account_kind                    = "StorageV2"
+  min_tls_version                 = "TLS1_2"
+  allow_nested_items_to_be_public = false
+  shared_access_key_enabled       = true
+  tags                            = var.tags
+}
+
+resource "azurerm_storage_container" "velero" {
+  name                  = var.velero_blob_container_name
+  storage_account_name  = azurerm_storage_account.velero.name
+  container_access_type = "private"
+}
+
+resource "azurerm_user_assigned_identity" "velero" {
+  name                = "id-velero"
+  location            = data.azurerm_resource_group.main.location
+  resource_group_name = data.azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "velero" {
+  name                = "fic-velero"
+  resource_group_name = data.azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.velero.id
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+  subject             = "system:serviceaccount:velero:velero"
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
+resource "azurerm_role_assignment" "velero_storage_blob_data_contributor" {
+  scope                = azurerm_storage_account.velero.id
+  role_definition_name = "Storage Blob Data Contributor"
+  principal_id         = azurerm_user_assigned_identity.velero.principal_id
 }
 
 # Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
@@ -273,6 +318,67 @@ resource "helm_release" "karpenter_config" {
   timeout   = 600
 
   depends_on = [helm_release.karpenter]
+}
+
+resource "helm_release" "velero" {
+  name             = "velero"
+  repository       = "https://vmware-tanzu.github.io/helm-charts"
+  chart            = "velero"
+  namespace        = "velero"
+  create_namespace = true
+  version          = "11.1.1"
+  timeout          = 900
+
+  values = [
+    <<-EOT
+    podLabels:
+      azure.workload.identity/use: "true"
+    initContainers:
+      - name: velero-plugin-for-microsoft-azure
+        image: velero/velero-plugin-for-microsoft-azure:v1.13.0
+        imagePullPolicy: IfNotPresent
+        volumeMounts:
+          - mountPath: /target
+            name: plugins
+    serviceAccount:
+      server:
+        create: true
+        name: velero
+        annotations:
+          azure.workload.identity/client-id: "${azurerm_user_assigned_identity.velero.client_id}"
+    credentials:
+      useSecret: false
+    configuration:
+      backupStorageLocation:
+        - name: default
+          provider: azure
+          bucket: ${azurerm_storage_container.velero.name}
+          default: true
+          config:
+            useAAD: "true"
+            resourceGroup: ${data.azurerm_resource_group.main.name}
+            storageAccount: ${azurerm_storage_account.velero.name}
+            storageAccountURI: ${azurerm_storage_account.velero.primary_blob_endpoint}
+            subscriptionId: ${data.azurerm_client_config.current.subscription_id}
+      uploaderType: kopia
+      defaultVolumesToFsBackup: true
+    snapshotsEnabled: false
+    deployNodeAgent: true
+    schedules:
+      daily:
+        disabled: false
+        schedule: "${var.velero_backup_schedule}"
+        template:
+          ttl: "${var.velero_backup_ttl}"
+    EOT
+  ]
+
+  depends_on = [
+    azurerm_kubernetes_cluster.aks,
+    azurerm_federated_identity_credential.velero,
+    azurerm_role_assignment.velero_storage_blob_data_contributor,
+    azurerm_storage_container.velero,
+  ]
 }
 
 # Kyverno policy engine (admission control + policy reports)
