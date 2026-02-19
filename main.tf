@@ -697,6 +697,20 @@ resource "helm_release" "spinnaker" {
         create: true
         data:
           configure_security.sh: |
+            $HAL_COMMAND config security authn oauth2 edit \
+              --provider azure \
+              --client-id "${azuread_application.spinnaker.client_id}" \
+              --client-secret "${azuread_application_password.spinnaker.value}" \
+              --user-authorization-uri "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize" \
+              --access-token-uri "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token" \
+              --user-info-uri "https://graph.microsoft.com/oidc/userinfo" \
+              --scope "openid,profile,email" \
+              --pre-established-redirect-uri "https://${var.spinnaker_hostname}" \
+              --user-info-mapping-email email \
+              --user-info-mapping-first-name given_name \
+              --user-info-mapping-last-name family_name \
+              --user-info-mapping-username name
+            $HAL_COMMAND config security authn oauth2 enable
             $HAL_COMMAND config security ui edit \
               --override-base-url "https://${var.spinnaker_hostname}"
             $HAL_COMMAND config security api edit \
