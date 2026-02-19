@@ -24,7 +24,7 @@ spec:
                 - teleport
                 - argocd
       validate:
-        message: "Images must come from approved registries (mcr.microsoft.com or *.azurecr.io)."
+        message: "Images must come from approved registries (mcr.microsoft.com, *.azurecr.io, or gcr.io)."
         foreach:
           - list: "request.object.spec.containers"
             deny:
@@ -35,6 +35,7 @@ spec:
                     value:
                       - "mcr.microsoft.com/*"
                       - "*.azurecr.io/*"
+                      - "gcr.io/*"
           - list: "request.object.spec.initContainers || []"
             deny:
               conditions:
@@ -44,3 +45,4 @@ spec:
                     value:
                       - "mcr.microsoft.com/*"
                       - "*.azurecr.io/*"
+                      - "gcr.io/*"
