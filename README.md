@@ -23,6 +23,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Operational guardrails for common drift and stuck-release scenarios
 - Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
 - Karpenter controller with Azure workload identity and RBAC on node resource group
+- Default Karpenter `AKSNodeClass` + `NodePool` pinned to `Standard_D4s_v3`
 
 Note: Role assignments for Karpenter identity may need to be granted out-of-band
 if your Terraform runner identity cannot assign Azure RBAC on the node resource group.
