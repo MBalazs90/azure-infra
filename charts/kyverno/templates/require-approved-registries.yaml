@@ -31,12 +31,16 @@ spec:
               conditions:
                 all:
                   - key: "{{`{{ element.image }}`}}"
-                    operator: NotMatches
-                    value: "^(mcr\\.microsoft\\.com|[a-z0-9]+\\.azurecr\\.io)/.*"
+                    operator: NotIn
+                    value:
+                      - "mcr.microsoft.com/*"
+                      - "*.azurecr.io/*"
           - list: "request.object.spec.initContainers || []"
             deny:
               conditions:
                 all:
                   - key: "{{`{{ element.image }}`}}"
-                    operator: NotMatches
-                    value: "^(mcr\\.microsoft\\.com|[a-z0-9]+\\.azurecr\\.io)/.*"
+                    operator: NotIn
+                    value:
+                      - "mcr.microsoft.com/*"
+                      - "*.azurecr.io/*"
