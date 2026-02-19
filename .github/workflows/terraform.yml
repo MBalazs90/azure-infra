@@ -94,11 +94,26 @@ jobs:
       - name: Terraform Format
         run: terraform fmt -recursive
 
-      - name: Discover AKS bootstrap token for Karpenter
+      - name: Discover AKS runtime values for Karpenter
         run: |
           set -euo pipefail
           az login --identity --output none
           az aks get-credentials --resource-group rg-network --name aks-cluster --admin --overwrite-existing
+
+          AKS_JSON=$(az aks show --resource-group rg-network --name aks-cluster -o json)
+          NODE_RG=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["nodeResourceGroup"])' <<< "$AKS_JSON")
+
+          SUBNET_ID=$(python3 -c 'import json,sys;print(json.load(sys.stdin)["agentPoolProfiles"][0]["vnetSubnetId"])' <<< "$AKS_JSON")
+          VNET_ID=${SUBNET_ID%/subnets/*}
+          VNET_GUID=$(az network vnet show --ids "$VNET_ID" --query resourceGuid -o tsv)
+
+          NETWORK_PLUGIN=$(python3 -c 'import json,sys;print((json.load(sys.stdin).get("networkProfile",{}).get("networkPlugin") or ""))' <<< "$AKS_JSON")
+          NETWORK_PLUGIN_MODE=$(python3 -c 'import json,sys;print((json.load(sys.stdin).get("networkProfile",{}).get("networkPluginMode") or ""))' <<< "$AKS_JSON")
+          NETWORK_POLICY=$(python3 -c 'import json,sys;print((json.load(sys.stdin).get("networkProfile",{}).get("networkPolicy") or ""))' <<< "$AKS_JSON")
+          NODE_IDENTITIES=$(python3 -c 'import json,sys;print((json.load(sys.stdin).get("identityProfile",{}).get("kubeletidentity",{}).get("resourceId") or ""))' <<< "$AKS_JSON")
+
+          VMSS_NAME=$(az vmss list --resource-group "$NODE_RG" --query "[0].name" -o tsv)
+          SSH_PUBLIC_KEY=$(az vmss show --resource-group "$NODE_RG" --name "$VMSS_NAME" --query "virtualMachineProfile.osProfile.linuxConfiguration.ssh.publicKeys[0].keyData" -o tsv)
 
           BOOTSTRAP_SECRET=$(kubectl get secrets -n kube-system -o jsonpath="{.items[?(@.type=='bootstrap.kubernetes.io/token')].metadata.name}")
           if [ -z "$BOOTSTRAP_SECRET" ]; then
@@ -108,7 +123,15 @@ jobs:
 
           TOKEN_ID=$(kubectl get secret -n kube-system "$BOOTSTRAP_SECRET" -o jsonpath='{.data.token-id}' | base64 -d)
           TOKEN_SECRET=$(kubectl get secret -n kube-system "$BOOTSTRAP_SECRET" -o jsonpath='{.data.token-secret}' | base64 -d)
+
           echo "TF_VAR_karpenter_kubelet_bootstrap_token=${TOKEN_ID}.${TOKEN_SECRET}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_ssh_public_key=${SSH_PUBLIC_KEY}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_vnet_subnet_id=${SUBNET_ID}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_vnet_guid=${VNET_GUID}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_node_identities=${NODE_IDENTITIES}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_network_plugin=${NETWORK_PLUGIN}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_network_plugin_mode=${NETWORK_PLUGIN_MODE}" >> "$GITHUB_ENV"
+          echo "TF_VAR_karpenter_network_policy=${NETWORK_POLICY}" >> "$GITHUB_ENV"
 
       - name: Terraform Validate
         run: terraform validate

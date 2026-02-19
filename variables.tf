@@ -125,3 +125,45 @@ variable "karpenter_kubelet_bootstrap_token" {
   sensitive   = true
   default     = ""
 }
+
+variable "karpenter_ssh_public_key" {
+  description = "SSH public key used by Karpenter for provisioning AKS nodes"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_vnet_subnet_id" {
+  description = "VNet subnet resource ID used by Karpenter"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_vnet_guid" {
+  description = "VNet resource GUID used by Karpenter"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_node_identities" {
+  description = "Node identity resource IDs used by Karpenter"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_network_plugin" {
+  description = "AKS network plugin for Karpenter"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_network_plugin_mode" {
+  description = "AKS network plugin mode for Karpenter"
+  type        = string
+  default     = ""
+}
+
+variable "karpenter_network_policy" {
+  description = "AKS network policy for Karpenter"
+  type        = string
+  default     = ""
+}

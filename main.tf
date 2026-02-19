@@ -236,8 +236,20 @@ resource "helm_release" "karpenter" {
       env:
         - name: KUBELET_BOOTSTRAP_TOKEN
           value: "${var.karpenter_kubelet_bootstrap_token}"
+        - name: SSH_PUBLIC_KEY
+          value: "${var.karpenter_ssh_public_key}"
         - name: VNET_SUBNET_ID
-          value: "${data.azurerm_subnet.subnet1.id}"
+          value: "${var.karpenter_vnet_subnet_id}"
+        - name: VNET_GUID
+          value: "${var.karpenter_vnet_guid}"
+        - name: NODE_IDENTITIES
+          value: "${var.karpenter_node_identities}"
+        - name: NETWORK_PLUGIN
+          value: "${var.karpenter_network_plugin}"
+        - name: NETWORK_PLUGIN_MODE
+          value: "${var.karpenter_network_plugin_mode}"
+        - name: NETWORK_POLICY
+          value: "${var.karpenter_network_policy}"
         - name: ARM_SUBSCRIPTION_ID
           value: "${data.azurerm_client_config.current.subscription_id}"
         - name: AZURE_NODE_RESOURCE_GROUP
