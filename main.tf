@@ -331,7 +331,7 @@ resource "helm_release" "teleport" {
   namespace        = "teleport"
   create_namespace = true
   version          = "16.4.3"
-  timeout          = 600
+  timeout          = 1200
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
@@ -827,11 +827,7 @@ resource "null_resource" "spinnaker_post_deploy" {
       if ! command -v kubectl &>/dev/null; then
         curl -sL "https://dl.k8s.io/release/$(curl -sL https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl" -o ~/bin/kubectl && chmod +x ~/bin/kubectl
       fi
-      if ! command -v kubelogin &>/dev/null; then
-        curl -sL https://github.com/Azure/kubelogin/releases/latest/download/kubelogin-linux-amd64.zip -o /tmp/kubelogin.zip && unzip -o /tmp/kubelogin.zip -d /tmp/kubelogin && cp /tmp/kubelogin/bin/linux_amd64/kubelogin ~/bin/
-      fi
-      az aks get-credentials --resource-group rg-network --name aks-cluster --overwrite-existing
-      kubelogin convert-kubeconfig -l msi
+      az aks get-credentials --resource-group rg-network --name aks-cluster --admin --overwrite-existing
 
       HAL_POD="spinnaker-spinnaker-halyard-0"
 
