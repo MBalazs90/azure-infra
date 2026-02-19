@@ -191,6 +191,97 @@ resource "helm_release" "cert_manager" {
   }
 }
 
+# Kyverno policy engine (admission control + policy reports)
+resource "helm_release" "kyverno" {
+  name             = "kyverno"
+  repository       = "https://kyverno.github.io/kyverno/"
+  chart            = "kyverno"
+  namespace        = "kyverno"
+  create_namespace = true
+  version          = "3.3.7"
+  timeout          = 600
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+
+  values = [
+    <<-EOT
+    crds:
+      install: true
+    EOT
+  ]
+}
+
+# Starter Kyverno policies (Audit mode first to avoid production disruption)
+resource "kubectl_manifest" "kyverno_disallow_latest_tag" {
+  yaml_body = <<-YAML
+    apiVersion: kyverno.io/v1
+    kind: ClusterPolicy
+    metadata:
+      name: disallow-latest-tag
+    spec:
+      validationFailureAction: Audit
+      background: true
+      rules:
+        - name: require-fixed-image-tags
+          match:
+            any:
+              - resources:
+                  kinds:
+                    - Pod
+          validate:
+            message: "Using image tag ':latest' is not allowed. Pin images to immutable tags."
+            pattern:
+              spec:
+                containers:
+                  - image: "!*:latest"
+                =(initContainers):
+                  - image: "!*:latest"
+  YAML
+
+  depends_on = [helm_release.kyverno]
+}
+
+resource "kubectl_manifest" "kyverno_require_resources" {
+  yaml_body = <<-YAML
+    apiVersion: kyverno.io/v1
+    kind: ClusterPolicy
+    metadata:
+      name: require-requests-limits
+    spec:
+      validationFailureAction: Audit
+      background: true
+      rules:
+        - name: validate-resources
+          match:
+            any:
+              - resources:
+                  kinds:
+                    - Pod
+          validate:
+            message: "CPU and memory requests/limits are required for all containers."
+            pattern:
+              spec:
+                containers:
+                  - resources:
+                      requests:
+                        cpu: "?*"
+                        memory: "?*"
+                      limits:
+                        cpu: "?*"
+                        memory: "?*"
+                =(initContainers):
+                  - resources:
+                      requests:
+                        cpu: "?*"
+                        memory: "?*"
+                      limits:
+                        cpu: "?*"
+                        memory: "?*"
+  YAML
+
+  depends_on = [helm_release.kyverno]
+}
+
 # Let's Encrypt production issuer — DNS-01 via Cloudflare for all certificates
 # (HTTP-01 won't work because nginx whitelist-source-range blocks Let's Encrypt validators)
 resource "kubectl_manifest" "cluster_issuer_prod" {
