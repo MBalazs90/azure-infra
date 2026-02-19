@@ -97,15 +97,17 @@ data "azurerm_subnet" "subnet1" {
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
-  name                    = var.aks_cluster_name
-  location                = data.azurerm_resource_group.main.location
-  resource_group_name     = data.azurerm_resource_group.main.name
-  dns_prefix              = var.aks_dns_prefix
-  kubernetes_version      = var.kubernetes_version
-  private_cluster_enabled = true
-  private_dns_zone_id     = "System"
-  node_resource_group     = var.aks_node_resource_group
-  tags                    = var.tags
+  name                      = var.aks_cluster_name
+  location                  = data.azurerm_resource_group.main.location
+  resource_group_name       = data.azurerm_resource_group.main.name
+  dns_prefix                = var.aks_dns_prefix
+  kubernetes_version        = var.kubernetes_version
+  private_cluster_enabled   = true
+  private_dns_zone_id       = "System"
+  oidc_issuer_enabled       = true
+  workload_identity_enabled = true
+  node_resource_group       = var.aks_node_resource_group
+  tags                      = var.tags
 
   default_node_pool {
     name           = "default"
@@ -132,6 +134,47 @@ resource "azurerm_kubernetes_cluster" "aks" {
     azure_rbac_enabled     = false # Use Kubernetes RBAC, not Azure RBAC
     admin_group_object_ids = [azuread_group.aks_admins.object_id]
   }
+}
+
+data "azurerm_resource_group" "aks_nodes" {
+  name       = var.aks_node_resource_group
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
+resource "azurerm_user_assigned_identity" "karpenter" {
+  name                = "id-karpenter"
+  location            = data.azurerm_resource_group.main.location
+  resource_group_name = data.azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_federated_identity_credential" "karpenter" {
+  name                = "fic-karpenter"
+  resource_group_name = data.azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.karpenter.id
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+  subject             = "system:serviceaccount:kube-system:karpenter-sa"
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
+resource "azurerm_role_assignment" "karpenter_vm_contributor" {
+  scope                = data.azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Virtual Machine Contributor"
+  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
+}
+
+resource "azurerm_role_assignment" "karpenter_network_contributor" {
+  scope                = data.azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Network Contributor"
+  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
+}
+
+resource "azurerm_role_assignment" "karpenter_identity_operator" {
+  scope                = data.azurerm_resource_group.aks_nodes.id
+  role_definition_name = "Managed Identity Operator"
+  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
 }
 
 # Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
@@ -189,6 +232,47 @@ resource "helm_release" "cert_manager" {
     name  = "installCRDs"
     value = "true"
   }
+}
+
+resource "helm_release" "karpenter" {
+  name       = "karpenter"
+  repository = "oci://mcr.microsoft.com/aks/karpenter"
+  chart      = "karpenter"
+  namespace  = "kube-system"
+  version    = "1.6.1"
+  timeout    = 600
+
+  values = [
+    <<-EOT
+    replicas: 1
+    serviceAccount:
+      create: true
+      name: karpenter-sa
+      annotations:
+        azure.workload.identity/client-id: "${azurerm_user_assigned_identity.karpenter.client_id}"
+    podLabels:
+      azure.workload.identity/use: "true"
+    settings:
+      clusterName: "${var.aks_cluster_name}"
+      clusterEndpoint: "${azurerm_kubernetes_cluster.aks.kube_admin_config.0.host}"
+    controller:
+      env:
+        - name: ARM_SUBSCRIPTION_ID
+          value: "${data.azurerm_client_config.current.subscription_id}"
+        - name: AZURE_NODE_RESOURCE_GROUP
+          value: "${var.aks_node_resource_group}"
+        - name: LOCATION
+          value: "${data.azurerm_resource_group.main.location}"
+    EOT
+  ]
+
+  depends_on = [
+    azurerm_kubernetes_cluster.aks,
+    azurerm_federated_identity_credential.karpenter,
+    azurerm_role_assignment.karpenter_vm_contributor,
+    azurerm_role_assignment.karpenter_network_contributor,
+    azurerm_role_assignment.karpenter_identity_operator,
+  ]
 }
 
 # Kyverno policy engine (admission control + policy reports)

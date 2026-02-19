@@ -7,6 +7,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - AKS cluster with Azure CNI
 - Ingress NGINX + cert-manager
 - Kyverno
+- Karpenter (self-hosted on AKS)
 - ArgoCD
 - Spinnaker (with Azure AD OAuth2)
 - Teleport cluster
@@ -21,6 +22,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - GitHub Actions automation for plan/apply/destroy/recovery flows
 - Operational guardrails for common drift and stuck-release scenarios
 - Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
+- Karpenter controller with Azure workload identity and RBAC on node resource group
 
 ## Repo layout
 
