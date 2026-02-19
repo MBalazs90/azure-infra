@@ -211,73 +211,12 @@ resource "helm_release" "kyverno" {
   ]
 }
 
-# Starter Kyverno policies (Audit mode first to avoid production disruption)
-resource "kubectl_manifest" "kyverno_disallow_latest_tag" {
-  yaml_body = <<-YAML
-    apiVersion: kyverno.io/v1
-    kind: ClusterPolicy
-    metadata:
-      name: disallow-latest-tag
-    spec:
-      validationFailureAction: Audit
-      background: true
-      rules:
-        - name: require-fixed-image-tags
-          match:
-            any:
-              - resources:
-                  kinds:
-                    - Pod
-          validate:
-            message: "Using image tag ':latest' is not allowed. Pin images to immutable tags."
-            pattern:
-              spec:
-                containers:
-                  - image: "!*:latest"
-                =(initContainers):
-                  - image: "!*:latest"
-  YAML
-
-  depends_on = [helm_release.kyverno]
-}
-
-resource "kubectl_manifest" "kyverno_require_resources" {
-  yaml_body = <<-YAML
-    apiVersion: kyverno.io/v1
-    kind: ClusterPolicy
-    metadata:
-      name: require-requests-limits
-    spec:
-      validationFailureAction: Audit
-      background: true
-      rules:
-        - name: validate-resources
-          match:
-            any:
-              - resources:
-                  kinds:
-                    - Pod
-          validate:
-            message: "CPU and memory requests/limits are required for all containers."
-            pattern:
-              spec:
-                containers:
-                  - resources:
-                      requests:
-                        cpu: "?*"
-                        memory: "?*"
-                      limits:
-                        cpu: "?*"
-                        memory: "?*"
-                =(initContainers):
-                  - resources:
-                      requests:
-                        cpu: "?*"
-                        memory: "?*"
-                      limits:
-                        cpu: "?*"
-                        memory: "?*"
-  YAML
+# Starter Kyverno policies managed by Helm chart files
+resource "helm_release" "kyverno_policies" {
+  name      = "kyverno-policies"
+  chart     = "${path.module}/charts/kyverno-policies"
+  namespace = "kyverno"
+  timeout   = 600
 
   depends_on = [helm_release.kyverno]
 }
