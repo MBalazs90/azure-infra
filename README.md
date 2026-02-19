@@ -36,6 +36,16 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - `terraform-force-unlock.yml` - unlock stuck Terraform state
 - `spinnaker-apply.yml` - targeted Spinnaker apply flow
 - `spinnaker-reset.yml` - Spinnaker recovery/reset flow
+- `secret-scan.yml` - gitleaks secret scanning on PRs/pushes
+
+## Local secret guard
+
+This repo includes pre-commit gitleaks checks via `.pre-commit-config.yaml`.
+
+```bash
+pip install pre-commit
+pre-commit install
+```
 
 ## Typical usage
 
