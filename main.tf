@@ -61,6 +61,7 @@ locals {
   }
 
   velero_storage_account_name = "velero${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 18)}"
+  karpenter_subnet_id         = length(trimspace(var.karpenter_vnet_subnet_id)) > 0 ? var.karpenter_vnet_subnet_id : azurerm_subnet.karpenter.id
 }
 
 provider "helm" {
@@ -96,6 +97,13 @@ data "azurerm_subnet" "subnet1" {
   name                 = var.subnet1_name
   virtual_network_name = var.vnet_name
   resource_group_name  = var.resource_group_name
+}
+
+resource "azurerm_subnet" "karpenter" {
+  name                 = var.karpenter_subnet_name
+  resource_group_name  = var.resource_group_name
+  virtual_network_name = var.vnet_name
+  address_prefixes     = [var.karpenter_subnet_address_prefix]
 }
 
 resource "azurerm_kubernetes_cluster" "aks" {
@@ -278,7 +286,7 @@ resource "helm_release" "karpenter" {
         - name: SSH_PUBLIC_KEY
           value: "${var.karpenter_ssh_public_key}"
         - name: VNET_SUBNET_ID
-          value: "${var.karpenter_vnet_subnet_id}"
+          value: "${local.karpenter_subnet_id}"
         - name: VNET_GUID
           value: "${var.karpenter_vnet_guid}"
         - name: NODE_IDENTITIES

@@ -16,6 +16,18 @@ variable "subnet1_name" {
   default     = "subnet-1"
 }
 
+variable "karpenter_subnet_name" {
+  description = "Name of the dedicated subnet for Karpenter-provisioned nodes"
+  type        = string
+  default     = "subnet-karpenter"
+}
+
+variable "karpenter_subnet_address_prefix" {
+  description = "Address prefix for the dedicated Karpenter subnet"
+  type        = string
+  default     = "10.0.4.0/23"
+}
+
 variable "aks_node_resource_group" {
   description = "Name of the pre-created AKS node resource group (created by bootstrap)"
   type        = string

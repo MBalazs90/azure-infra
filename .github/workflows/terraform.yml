@@ -132,7 +132,6 @@ jobs:
 
           echo "TF_VAR_karpenter_kubelet_bootstrap_token=${TOKEN_ID}.${TOKEN_SECRET}" >> "$GITHUB_ENV"
           echo "TF_VAR_karpenter_ssh_public_key=${SSH_PUBLIC_KEY}" >> "$GITHUB_ENV"
-          echo "TF_VAR_karpenter_vnet_subnet_id=${SUBNET_ID}" >> "$GITHUB_ENV"
           echo "TF_VAR_karpenter_vnet_guid=${VNET_GUID}" >> "$GITHUB_ENV"
           echo "TF_VAR_karpenter_node_identities=${NODE_IDENTITIES}" >> "$GITHUB_ENV"
           echo "TF_VAR_karpenter_network_plugin=${NETWORK_PLUGIN}" >> "$GITHUB_ENV"

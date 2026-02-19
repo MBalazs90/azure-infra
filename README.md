@@ -26,11 +26,13 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
 - Karpenter controller with Azure workload identity and RBAC on node resource group
 - Default Karpenter `AKSNodeClass` + `NodePool` pinned to `Standard_D4s_v3`
+- Dedicated `subnet-karpenter` subnet for Karpenter-provisioned nodes
 - Velero scheduled backups to Azure Blob Storage (AAD workload identity)
 - Datadog Operator + DatadogAgent CR deployment (optional toggle)
 
 Note: Role assignments for Karpenter identity may need to be granted out-of-band
 if your Terraform runner identity cannot assign Azure RBAC on the node resource group.
+Ensure `id-karpenter` also has subnet join/network permissions on `subnet-karpenter`.
 For Velero, grant `Storage Blob Data Contributor` on the Velero storage account to
 the `id-velero` identity out-of-band when runner IAM is restricted.
 Datadog deployment is controlled with `datadog_enabled`; set `datadog_api_key`
