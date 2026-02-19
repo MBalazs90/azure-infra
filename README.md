@@ -24,6 +24,9 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
 - Karpenter controller with Azure workload identity and RBAC on node resource group
 
+Note: Role assignments for Karpenter identity may need to be granted out-of-band
+if your Terraform runner identity cannot assign Azure RBAC on the node resource group.
+
 ## Repo layout
 
 - `main.tf` - main infrastructure and platform resources

@@ -136,11 +136,6 @@ resource "azurerm_kubernetes_cluster" "aks" {
   }
 }
 
-data "azurerm_resource_group" "aks_nodes" {
-  name       = var.aks_node_resource_group
-  depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
 resource "azurerm_user_assigned_identity" "karpenter" {
   name                = "id-karpenter"
   location            = data.azurerm_resource_group.main.location
@@ -157,24 +152,6 @@ resource "azurerm_federated_identity_credential" "karpenter" {
   subject             = "system:serviceaccount:kube-system:karpenter-sa"
 
   depends_on = [azurerm_kubernetes_cluster.aks]
-}
-
-resource "azurerm_role_assignment" "karpenter_vm_contributor" {
-  scope                = data.azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Virtual Machine Contributor"
-  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
-}
-
-resource "azurerm_role_assignment" "karpenter_network_contributor" {
-  scope                = data.azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Network Contributor"
-  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
-}
-
-resource "azurerm_role_assignment" "karpenter_identity_operator" {
-  scope                = data.azurerm_resource_group.aks_nodes.id
-  role_definition_name = "Managed Identity Operator"
-  principal_id         = azurerm_user_assigned_identity.karpenter.principal_id
 }
 
 # Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
@@ -269,9 +246,6 @@ resource "helm_release" "karpenter" {
   depends_on = [
     azurerm_kubernetes_cluster.aks,
     azurerm_federated_identity_credential.karpenter,
-    azurerm_role_assignment.karpenter_vm_contributor,
-    azurerm_role_assignment.karpenter_network_contributor,
-    azurerm_role_assignment.karpenter_identity_operator,
   ]
 }
 
