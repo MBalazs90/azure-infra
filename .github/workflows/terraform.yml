@@ -94,6 +94,22 @@ jobs:
       - name: Terraform Format
         run: terraform fmt -recursive
 
+      - name: Discover AKS bootstrap token for Karpenter
+        run: |
+          set -euo pipefail
+          az login --identity --output none
+          az aks get-credentials --resource-group rg-network --name aks-cluster --admin --overwrite-existing
+
+          BOOTSTRAP_SECRET=$(kubectl get secrets -n kube-system -o jsonpath="{.items[?(@.type=='bootstrap.kubernetes.io/token')].metadata.name}")
+          if [ -z "$BOOTSTRAP_SECRET" ]; then
+            echo "No bootstrap token secret found in kube-system" >&2
+            exit 1
+          fi
+
+          TOKEN_ID=$(kubectl get secret -n kube-system "$BOOTSTRAP_SECRET" -o jsonpath='{.data.token-id}' | base64 -d)
+          TOKEN_SECRET=$(kubectl get secret -n kube-system "$BOOTSTRAP_SECRET" -o jsonpath='{.data.token-secret}' | base64 -d)
+          echo "TF_VAR_karpenter_kubelet_bootstrap_token=${TOKEN_ID}.${TOKEN_SECRET}" >> "$GITHUB_ENV"
+
       - name: Terraform Validate
         run: terraform validate
 

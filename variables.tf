@@ -118,3 +118,10 @@ variable "tags" {
     owner       = "platform-team"
   }
 }
+
+variable "karpenter_kubelet_bootstrap_token" {
+  description = "AKS kubelet bootstrap token for self-hosted Karpenter (format: <id>.<secret>)"
+  type        = string
+  sensitive   = true
+  default     = ""
+}

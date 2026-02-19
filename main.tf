@@ -234,6 +234,10 @@ resource "helm_release" "karpenter" {
       clusterEndpoint: "${azurerm_kubernetes_cluster.aks.kube_admin_config.0.host}"
     controller:
       env:
+        - name: KUBELET_BOOTSTRAP_TOKEN
+          value: "${var.karpenter_kubelet_bootstrap_token}"
+        - name: VNET_SUBNET_ID
+          value: "${data.azurerm_subnet.subnet1.id}"
         - name: ARM_SUBSCRIPTION_ID
           value: "${data.azurerm_client_config.current.subscription_id}"
         - name: AZURE_NODE_RESOURCE_GROUP
