@@ -191,28 +191,6 @@ resource "helm_release" "cert_manager" {
   }
 }
 
-# Let's Encrypt staging issuer (use for testing to avoid rate limits)
-resource "kubectl_manifest" "cluster_issuer_staging" {
-  yaml_body = <<-YAML
-    apiVersion: cert-manager.io/v1
-    kind: ClusterIssuer
-    metadata:
-      name: letsencrypt-staging
-    spec:
-      acme:
-        server: https://acme-staging-v02.api.letsencrypt.org/directory
-        email: ${var.letsencrypt_email}
-        privateKeySecretRef:
-          name: letsencrypt-staging
-        solvers:
-          - http01:
-              ingress:
-                ingressClassName: nginx
-  YAML
-
-  depends_on = [helm_release.cert_manager]
-}
-
 # Let's Encrypt production issuer — DNS-01 via Cloudflare for all certificates
 # (HTTP-01 won't work because nginx whitelist-source-range blocks Let's Encrypt validators)
 resource "kubectl_manifest" "cluster_issuer_prod" {
@@ -317,7 +295,6 @@ resource "helm_release" "argocd" {
     azurerm_kubernetes_cluster.aks,
     helm_release.nginx_ingress,
     helm_release.cert_manager,
-    kubectl_manifest.cluster_issuer_staging,
     kubectl_manifest.cluster_issuer_prod,
     azuread_application_password.argocd,
   ]
@@ -600,18 +577,6 @@ resource "kubernetes_secret" "spinnaker_azs" {
   depends_on = [kubernetes_namespace.spinnaker]
 }
 
-# OAuth2 client secret for Spinnaker operator encrypted secret reference
-resource "kubernetes_secret" "spinnaker_oauth2" {
-  metadata {
-    name      = "spinnaker-oauth2"
-    namespace = "spinnaker"
-  }
-  data = {
-    clientSecret = azuread_application_password.spinnaker.value
-  }
-  depends_on = [kubernetes_namespace.spinnaker]
-}
-
 # Standalone Redis for Spinnaker (the chart's bundled Bitnami Redis sub-chart
 # is broken — all versioned tags removed from Docker Hub)
 resource "kubernetes_deployment" "spinnaker_redis" {
@@ -675,7 +640,6 @@ resource "helm_release" "spinnaker" {
     kubernetes_deployment.spinnaker_redis,
     kubernetes_service.spinnaker_redis,
     kubernetes_secret.spinnaker_azs,
-    kubernetes_secret.spinnaker_oauth2,
     helm_release.nginx_ingress,
     helm_release.cert_manager,
     kubectl_manifest.cluster_issuer_prod,
