@@ -962,6 +962,13 @@ resource "kubectl_manifest" "spinnaker_logout_redirect" {
                     name: spin-gate
                     port:
                       number: 8084
+              - path: /auth/loggedOut
+                pathType: Exact
+                backend:
+                  service:
+                    name: spin-gate
+                    port:
+                      number: 8084
   YAML
 
   depends_on = [helm_release.spinnaker]
