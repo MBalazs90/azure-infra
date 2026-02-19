@@ -185,3 +185,22 @@ variable "velero_backup_ttl" {
   type        = string
   default     = "168h"
 }
+
+variable "datadog_enabled" {
+  description = "Enable Datadog monitoring via Datadog Operator"
+  type        = bool
+  default     = false
+}
+
+variable "datadog_api_key" {
+  description = "Datadog API key"
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
+variable "datadog_site" {
+  description = "Datadog site (for example datadoghq.com or datadoghq.eu)"
+  type        = string
+  default     = "datadoghq.com"
+}

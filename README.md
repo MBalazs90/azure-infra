@@ -9,6 +9,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Kyverno
 - Karpenter (self-hosted on AKS)
 - Velero backups
+- Datadog monitoring (Operator)
 - ArgoCD
 - Spinnaker (with Azure AD OAuth2)
 - Teleport cluster
@@ -26,11 +27,14 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - Karpenter controller with Azure workload identity and RBAC on node resource group
 - Default Karpenter `AKSNodeClass` + `NodePool` pinned to `Standard_D4s_v3`
 - Velero scheduled backups to Azure Blob Storage (AAD workload identity)
+- Datadog Operator + DatadogAgent CR deployment (optional toggle)
 
 Note: Role assignments for Karpenter identity may need to be granted out-of-band
 if your Terraform runner identity cannot assign Azure RBAC on the node resource group.
 For Velero, grant `Storage Blob Data Contributor` on the Velero storage account to
 the `id-velero` identity out-of-band when runner IAM is restricted.
+Datadog deployment is controlled with `datadog_enabled`; set `datadog_api_key`
+and (optionally) `datadog_site` to activate it.
 
 ## Repo layout
 

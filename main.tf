@@ -374,6 +374,76 @@ resource "helm_release" "velero" {
   ]
 }
 
+resource "helm_release" "datadog_operator" {
+  count            = var.datadog_enabled ? 1 : 0
+  name             = "datadog-operator"
+  repository       = "https://helm.datadoghq.com"
+  chart            = "datadog-operator"
+  namespace        = "datadog"
+  create_namespace = true
+  version          = "2.18.1"
+  timeout          = 600
+
+  lifecycle {
+    precondition {
+      condition     = length(trimspace(var.datadog_api_key)) > 0
+      error_message = "datadog_api_key must be set when datadog_enabled=true"
+    }
+  }
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
+}
+
+resource "kubernetes_secret" "datadog_api_key" {
+  count = var.datadog_enabled ? 1 : 0
+
+  metadata {
+    name      = "datadog-secret"
+    namespace = "datadog"
+  }
+
+  data = {
+    "api-key" = var.datadog_api_key
+  }
+
+  depends_on = [helm_release.datadog_operator]
+}
+
+resource "kubectl_manifest" "datadog_agent" {
+  count = var.datadog_enabled ? 1 : 0
+
+  yaml_body = <<-YAML
+    apiVersion: datadoghq.com/v2alpha1
+    kind: DatadogAgent
+    metadata:
+      name: datadog
+      namespace: datadog
+    spec:
+      global:
+        clusterName: ${var.aks_cluster_name}
+        site: ${var.datadog_site}
+        credentials:
+          apiSecret:
+            secretName: datadog-secret
+            keyName: api-key
+      features:
+        logCollection:
+          enabled: true
+          containerCollectAll: true
+        apm:
+          enabled: true
+        orchestratorExplorer:
+          enabled: true
+        kubeStateMetricsCore:
+          enabled: true
+  YAML
+
+  depends_on = [
+    helm_release.datadog_operator,
+    kubernetes_secret.datadog_api_key,
+  ]
+}
+
 # Kyverno policy engine (admission control + policy reports)
 resource "helm_release" "kyverno" {
   name             = "kyverno"

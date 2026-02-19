@@ -46,6 +46,9 @@ jobs:
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
 
       - name: Fix stuck resources
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -90,6 +93,9 @@ jobs:
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
 
       - name: Terraform Format
         run: terraform fmt -recursive
@@ -147,6 +153,9 @@ jobs:
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
 
       - name: Terraform Apply
         if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
@@ -160,6 +169,9 @@ jobs:
           TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
           TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
           TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
 
       - name: Debug Helm releases
         if: always()
