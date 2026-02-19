@@ -214,7 +214,7 @@ resource "helm_release" "kyverno" {
 # Starter Kyverno policies managed by Helm chart files
 resource "helm_release" "kyverno_policies" {
   name      = "kyverno-policies"
-  chart     = "${path.module}/charts/kyverno-policies"
+  chart     = "${path.module}/charts/kyverno"
   namespace = "kyverno"
   timeout   = 600
 

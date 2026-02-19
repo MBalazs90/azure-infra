@@ -20,7 +20,7 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 - TLS automation using cert-manager and Cloudflare DNS challenge
 - GitHub Actions automation for plan/apply/destroy/recovery flows
 - Operational guardrails for common drift and stuck-release scenarios
-- Starter Kyverno policies in Audit mode (`no :latest`, required requests/limits)
+- Starter Kyverno policies in Audit mode (tags, resources, pod hardening, approved registries)
 
 ## Repo layout
 

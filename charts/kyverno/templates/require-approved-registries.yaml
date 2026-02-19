@@ -1,0 +1,42 @@
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: require-approved-registries
+spec:
+  validationFailureAction: Audit
+  background: true
+  rules:
+    - name: validate-container-registries
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+      exclude:
+        any:
+          - resources:
+              namespaces:
+                - kube-system
+                - kyverno
+                - cert-manager
+                - ingress-nginx
+                - spinnaker
+                - teleport
+                - argocd
+      validate:
+        message: "Images must come from approved registries (mcr.microsoft.com or *.azurecr.io)."
+        foreach:
+          - list: "request.object.spec.containers"
+            deny:
+              conditions:
+                all:
+                  - key: "{{`{{ element.image }}`}}"
+                    operator: NotMatches
+                    value: "^(mcr\\.microsoft\\.com|[a-z0-9]+\\.azurecr\\.io)/.*"
+          - list: "request.object.spec.initContainers || []"
+            deny:
+              conditions:
+                all:
+                  - key: "{{`{{ element.image }}`}}"
+                    operator: NotMatches
+                    value: "^(mcr\\.microsoft\\.com|[a-z0-9]+\\.azurecr\\.io)/.*"
