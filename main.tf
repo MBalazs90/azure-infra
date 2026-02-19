@@ -640,7 +640,7 @@ resource "null_resource" "spinnaker_pre_upgrade" {
 
       if kubectl get deployment spin-gate -n spinnaker >/dev/null 2>&1; then
         echo "Normalizing spin-gate readiness probe to exec /health before Helm upgrade"
-        kubectl patch deployment spin-gate -n spinnaker --type=merge -p '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/health"]},"initialDelaySeconds":60}}]}}}}' || true
+        kubectl patch deployment spin-gate -n spinnaker --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"gate","readinessProbe":{"exec":{"command":["wget","--no-check-certificate","--spider","-q","http://localhost:8084/health"]},"initialDelaySeconds":60,"periodSeconds":10,"timeoutSeconds":1,"successThreshold":1,"failureThreshold":6}}]}}}}' || true
       else
         echo "spin-gate deployment not present yet; skipping pre-upgrade normalization"
       fi
