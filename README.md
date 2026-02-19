@@ -29,6 +29,8 @@ Terraform repo for deploying and operating a production-style platform on Azure.
 
 Note: Role assignments for Karpenter identity may need to be granted out-of-band
 if your Terraform runner identity cannot assign Azure RBAC on the node resource group.
+For Velero, grant `Storage Blob Data Contributor` on the Velero storage account to
+the `id-velero` identity out-of-band when runner IAM is restricted.
 
 ## Repo layout
 

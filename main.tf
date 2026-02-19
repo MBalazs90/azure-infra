@@ -193,12 +193,6 @@ resource "azurerm_federated_identity_credential" "velero" {
   depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
-resource "azurerm_role_assignment" "velero_storage_blob_data_contributor" {
-  scope                = azurerm_storage_account.velero.id
-  role_definition_name = "Storage Blob Data Contributor"
-  principal_id         = azurerm_user_assigned_identity.velero.principal_id
-}
-
 # Public IP for NGINX ingress - in rg-network so runner can manage it without node RG access
 resource "azurerm_public_ip" "nginx_ingress" {
   name                = "pip-nginx-ingress"
@@ -376,7 +370,6 @@ resource "helm_release" "velero" {
   depends_on = [
     azurerm_kubernetes_cluster.aks,
     azurerm_federated_identity_credential.velero,
-    azurerm_role_assignment.velero_storage_blob_data_contributor,
     azurerm_storage_container.velero,
   ]
 }
