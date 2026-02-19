@@ -20,7 +20,7 @@ terraform {
     }
     azuread = {
       source  = "hashicorp/azuread"
-      version = "~> 2.0"
+      version = "~> 3.7"
     }
     kubectl = {
       source  = "gavinbunney/kubectl"
