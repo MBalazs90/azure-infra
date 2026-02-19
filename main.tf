@@ -265,66 +265,14 @@ resource "helm_release" "karpenter" {
   ]
 }
 
-# Default Karpenter class/pool pinned to Standard_D4s_v3 nodes only
-resource "kubectl_manifest" "karpenter_node_class_default" {
-  yaml_body = <<-YAML
-    apiVersion: karpenter.azure.com/v1beta1
-    kind: AKSNodeClass
-    metadata:
-      name: default
-      annotations:
-        kubernetes.io/description: "Default AKSNodeClass for Karpenter"
-    spec:
-      imageFamily: Ubuntu2204
-  YAML
+# Default Karpenter class/pool pinned to Standard_D4s_v3, managed via local Helm chart
+resource "helm_release" "karpenter_config" {
+  name      = "karpenter-config"
+  chart     = "${path.module}/charts/karpenter"
+  namespace = "kube-system"
+  timeout   = 600
 
   depends_on = [helm_release.karpenter]
-}
-
-resource "kubectl_manifest" "karpenter_node_pool_default" {
-  yaml_body = <<-YAML
-    apiVersion: karpenter.sh/v1
-    kind: NodePool
-    metadata:
-      name: default
-      annotations:
-        kubernetes.io/description: "Default NodePool using Standard_D4s_v3 only"
-    spec:
-      template:
-        metadata:
-          labels:
-            kubernetes.azure.com/ebpf-dataplane: cilium
-        spec:
-          nodeClassRef:
-            group: karpenter.azure.com
-            kind: AKSNodeClass
-            name: default
-          startupTaints:
-            - key: node.cilium.io/agent-not-ready
-              effect: NoExecute
-              value: "true"
-          requirements:
-            - key: kubernetes.io/arch
-              operator: In
-              values: ["amd64"]
-            - key: kubernetes.io/os
-              operator: In
-              values: ["linux"]
-            - key: karpenter.sh/capacity-type
-              operator: In
-              values: ["on-demand"]
-            - key: node.kubernetes.io/instance-type
-              operator: In
-              values: ["Standard_D4s_v3"]
-          expireAfter: Never
-      limits:
-        cpu: "200"
-      disruption:
-        consolidationPolicy: WhenEmptyOrUnderutilized
-        consolidateAfter: 60s
-  YAML
-
-  depends_on = [kubectl_manifest.karpenter_node_class_default]
 }
 
 # Kyverno policy engine (admission control + policy reports)

@@ -34,6 +34,7 @@ if your Terraform runner identity cannot assign Azure RBAC on the node resource 
 - `rbac.tf` - Azure AD + Kubernetes RBAC mapping
 - `variables.tf` - configurable inputs
 - `outputs.tf` - useful outputs
+- `charts/` - local Helm charts (Kyverno and Karpenter config)
 - `bootstrap/` - bootstrap layer (network/runner/foundation)
 - `.github/workflows/` - CI/CD workflows
 

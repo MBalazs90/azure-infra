@@ -1,0 +1,8 @@
+apiVersion: karpenter.azure.com/v1beta1
+kind: AKSNodeClass
+metadata:
+  name: default
+  annotations:
+    kubernetes.io/description: "Default AKSNodeClass for Karpenter"
+spec:
+  imageFamily: Ubuntu2204
