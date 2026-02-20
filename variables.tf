@@ -88,7 +88,7 @@ variable "spinnaker_enabled" {
 variable "in_cluster_resources_enabled" {
   description = "Enable Terraform-managed in-cluster resources (ArgoCD/Teleport/Kubernetes RBAC)"
   type        = bool
-  default     = false
+  default     = true
 }
 
 variable "letsencrypt_email" {
