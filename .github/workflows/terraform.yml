@@ -159,3 +159,100 @@ jobs:
           TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
           TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
           KARPENTER_KUBELET_BOOTSTRAP_TOKEN: ${{ secrets.KARPENTER_KUBELET_BOOTSTRAP_TOKEN || '' }}
+
+      - name: Bootstrap ArgoCD and reconcile runtime app config
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+
+          az aks get-credentials -g rg-network -n aks-cluster --admin --overwrite-existing
+
+          if [ -z "${ARGOCD_REPO_SSH_PRIVATE_KEY:-}" ]; then
+            echo "Missing ARGOCD_REPO_SSH_PRIVATE_KEY GitHub secret"
+            exit 1
+          fi
+
+          kubectl -n argocd create secret generic repo-azure-infra \
+            --from-literal=type=git \
+            --from-literal=url=git@github.com:MBalazs90/azure-infra.git \
+            --from-literal=sshPrivateKey="$ARGOCD_REPO_SSH_PRIVATE_KEY" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n argocd label secret repo-azure-infra argocd.argoproj.io/secret-type=repository --overwrite
+
+          kubectl apply -f argocd/root-app.yaml
+
+          KARPENTER_CLIENT_ID=$(az identity show -g rg-network -n id-karpenter --query clientId -o tsv)
+          CLUSTER_ENDPOINT="https://$(az aks show -g rg-network -n aks-cluster --query privateFqdn -o tsv)"
+          VNET_SUBNET_ID=$(az aks show -g rg-network -n aks-cluster --query agentPoolProfiles[0].vnetSubnetId -o tsv)
+          VNET_GUID=$(az network vnet show -g rg-network -n vnet-main --query resourceGuid -o tsv)
+          NODE_IDENTITIES=$(az aks show -g rg-network -n aks-cluster --query identityProfile.kubeletidentity.resourceId -o tsv)
+          NETWORK_PLUGIN=$(az aks show -g rg-network -n aks-cluster --query networkProfile.networkPlugin -o tsv)
+          NETWORK_POLICY=$(az aks show -g rg-network -n aks-cluster --query networkProfile.networkPolicy -o tsv)
+          SSH_PUBLIC_KEY=$(az vmss show -g rg-aks-nodes -n "$(az vmss list -g rg-aks-nodes --query '[0].name' -o tsv)" --query virtualMachineProfile.osProfile.linuxConfiguration.ssh.publicKeys[0].keyData -o tsv)
+
+          cat <<EOF | kubectl apply -f -
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: karpenter
+            namespace: argocd
+            labels:
+              argocd.argoproj.io/instance: cluster-addons
+          spec:
+            project: default
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: kube-system
+            source:
+              repoURL: mcr.microsoft.com/aks/karpenter
+              chart: karpenter
+              targetRevision: 1.6.1
+              helm:
+                values: |
+                  replicas: 1
+                  serviceAccount:
+                    create: true
+                    name: karpenter-sa
+                    annotations:
+                      azure.workload.identity/client-id: "$KARPENTER_CLIENT_ID"
+                  podLabels:
+                    azure.workload.identity/use: "true"
+                  settings:
+                    clusterName: "aks-cluster"
+                    clusterEndpoint: "$CLUSTER_ENDPOINT"
+                  controller:
+                    env:
+                      - name: KUBELET_BOOTSTRAP_TOKEN
+                        valueFrom:
+                          secretKeyRef:
+                            name: karpenter-runtime
+                            key: kubelet-bootstrap-token
+                      - name: SSH_PUBLIC_KEY
+                        value: "$SSH_PUBLIC_KEY"
+                      - name: VNET_SUBNET_ID
+                        value: "$VNET_SUBNET_ID"
+                      - name: VNET_GUID
+                        value: "$VNET_GUID"
+                      - name: NODE_IDENTITIES
+                        value: "$NODE_IDENTITIES"
+                      - name: NETWORK_PLUGIN
+                        value: "$NETWORK_PLUGIN"
+                      - name: NETWORK_POLICY
+                        value: "$NETWORK_POLICY"
+                      - name: ARM_SUBSCRIPTION_ID
+                        value: "${ARM_SUBSCRIPTION_ID}"
+                      - name: AZURE_NODE_RESOURCE_GROUP
+                        value: "rg-aks-nodes"
+                      - name: LOCATION
+                        value: "eastus"
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true
+              syncOptions:
+                - ServerSideApply=true
+          EOF
+
+          kubectl -n argocd annotate application karpenter argocd.argoproj.io/refresh=hard --overwrite
+        env:
+          ARGOCD_REPO_SSH_PRIVATE_KEY: ${{ secrets.ARGOCD_REPO_SSH_PRIVATE_KEY || '' }}
