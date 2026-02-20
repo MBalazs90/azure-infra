@@ -1375,7 +1375,7 @@ data "kubernetes_service" "teleport" {
 }
 
 resource "cloudflare_record" "teleport" {
-  count   = var.in_cluster_resources_enabled && length(local.teleport_lb_ip) > 0 ? 1 : 0
+  count   = var.in_cluster_resources_enabled ? 1 : 0
   zone_id = var.cloudflare_zone_id
   name    = "teleport"
   value   = local.teleport_lb_ip
