@@ -323,7 +323,7 @@ resource "helm_release" "karpenter_config" {
   namespace = "kube-system"
   timeout   = 600
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 resource "helm_release" "velero" {
@@ -419,7 +419,7 @@ resource "kubernetes_secret" "datadog_api_key" {
     "api-key" = var.datadog_api_key
   }
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 resource "kubectl_manifest" "datadog_agent" {
@@ -451,7 +451,7 @@ resource "kubectl_manifest" "datadog_agent" {
           enabled: true
   YAML
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 # Kyverno policy engine (admission control + policy reports)
@@ -483,7 +483,7 @@ resource "helm_release" "kyverno_policies" {
   namespace = "kyverno"
   timeout   = 600
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 # Let's Encrypt production issuer — DNS-01 via Cloudflare for all certificates
@@ -510,7 +510,7 @@ resource "kubectl_manifest" "cluster_issuer_prod" {
                   key: api-token
   YAML
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 # Cloudflare API token secret for cert-manager DNS-01 challenges
@@ -526,7 +526,7 @@ resource "kubernetes_secret" "cloudflare_api_token" {
     api-token = var.cloudflare_api_token
   }
 
-  depends_on = [helm_release.argocd]
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 # ArgoCD with ClusterIP service and TLS ingress
@@ -601,6 +601,7 @@ resource "helm_release" "argocd" {
 
 # Teleport Community Edition — self-hosted auth+proxy+kubernetes in standalone mode
 resource "helm_release" "teleport" {
+  count            = var.in_cluster_resources_enabled ? 1 : 0
   name             = "teleport-cluster"
   repository       = "https://charts.releases.teleport.dev"
   chart            = "teleport-cluster"
@@ -649,8 +650,10 @@ resource "helm_release" "teleport" {
 }
 
 resource "null_resource" "teleport_setup" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   triggers = {
-    teleport_release_id = helm_release.teleport.id
+    teleport_release_id = helm_release.teleport[0].id
     setup_script_hash   = "v3-recreate-admin"
   }
 
@@ -705,7 +708,7 @@ resource "null_resource" "teleport_setup" {
     EOT
   }
 
-  depends_on = [helm_release.teleport]
+  depends_on = [helm_release.teleport[0]]
 }
 
 # Look up AKS-managed VMSS in node resource group
@@ -718,6 +721,7 @@ data "azurerm_resources" "aks_vmss" {
 # Teleport node agent — installed directly on AKS node VMs via RunCommand extension
 # (CustomScript can't be used — AKS already occupies that handler slot)
 resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
+  count                        = var.in_cluster_resources_enabled ? 1 : 0
   name                         = "teleport-node-agent"
   virtual_machine_scale_set_id = data.azurerm_resources.aks_vmss.resources[0].id
   publisher                    = "Microsoft.CPlat.Core"
@@ -756,12 +760,14 @@ resource "azurerm_virtual_machine_scale_set_extension" "teleport_node" {
     ]))
   })
 
-  depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport]
+  depends_on = [azurerm_kubernetes_cluster.aks, helm_release.teleport[0]]
 }
 
 resource "null_resource" "vmss_update_instances" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   triggers = {
-    extension_settings = azurerm_virtual_machine_scale_set_extension.teleport_node.settings
+    extension_settings = azurerm_virtual_machine_scale_set_extension.teleport_node[0].settings
   }
 
   provisioner "local-exec" {
@@ -784,7 +790,7 @@ resource "null_resource" "vmss_update_instances" {
     EOT
   }
 
-  depends_on = [azurerm_virtual_machine_scale_set_extension.teleport_node]
+  depends_on = [azurerm_virtual_machine_scale_set_extension.teleport_node[0]]
 }
 
 # Cloudflare DNS records
@@ -798,7 +804,7 @@ resource "cloudflare_record" "argocd" {
 }
 
 resource "cloudflare_record" "spinnaker" {
-  count           = var.spinnaker_enabled ? 1 : 0
+  count           = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   zone_id         = var.cloudflare_zone_id
   name            = "spinnaker"
   value           = azurerm_public_ip.nginx_ingress.ip_address
@@ -811,7 +817,7 @@ resource "cloudflare_record" "spinnaker" {
 
 # One-time cleanup of Spinnaker Operator remnants from the cluster
 resource "null_resource" "cleanup_operator" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   triggers = {
     migration = "operator-to-halyard-v1"
@@ -854,14 +860,14 @@ data "azurerm_storage_account" "tfstate" {
 }
 
 resource "azurerm_storage_container" "spinnaker" {
-  count                 = var.spinnaker_enabled ? 1 : 0
+  count                 = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   name                  = "spinnaker"
   storage_account_name  = data.azurerm_storage_account.tfstate.name
   container_access_type = "private"
 }
 
 resource "kubernetes_namespace" "spinnaker" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   metadata {
     name = "spinnaker"
@@ -871,7 +877,7 @@ resource "kubernetes_namespace" "spinnaker" {
 
 # Storage account key secret for Spinnaker front50 AZS access
 resource "kubernetes_secret" "spinnaker_azs" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   metadata {
     name      = "spinnaker-azs"
@@ -886,7 +892,7 @@ resource "kubernetes_secret" "spinnaker_azs" {
 # Standalone Redis for Spinnaker (the chart's bundled Bitnami Redis sub-chart
 # is broken — all versioned tags removed from Docker Hub)
 resource "kubernetes_deployment" "spinnaker_redis" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   metadata {
     name      = "spin-redis"
@@ -928,7 +934,7 @@ resource "kubernetes_deployment" "spinnaker_redis" {
 }
 
 resource "kubernetes_service" "spinnaker_redis" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   metadata {
     name      = "spin-redis"
@@ -947,7 +953,7 @@ resource "kubernetes_service" "spinnaker_redis" {
 # Pre-upgrade normalization: reset Gate readiness probe to Halyard-compatible form
 # before Helm upgrade hook runs. This avoids probe merge conflicts in hal deploy apply.
 resource "null_resource" "spinnaker_pre_upgrade" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   triggers = {
     main_tf_hash       = filesha256("${path.module}/main.tf")
@@ -974,7 +980,7 @@ resource "null_resource" "spinnaker_pre_upgrade" {
 }
 
 resource "helm_release" "spinnaker" {
-  count            = var.spinnaker_enabled ? 1 : 0
+  count            = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   name             = "spinnaker"
   repository       = "https://opsmx.github.io/spinnaker-helm/"
   chart            = "spinnaker"
@@ -1141,7 +1147,7 @@ resource "helm_release" "spinnaker" {
 # Post-deploy fixes: Halyard's PVC persists stale config and it hardcodes /health readiness probe.
 # This resource runs after every Helm revision to fix both issues.
 resource "null_resource" "spinnaker_post_deploy" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   triggers = {
     helm_revision = helm_release.spinnaker[0].metadata[0].revision
@@ -1208,7 +1214,7 @@ resource "null_resource" "spinnaker_post_deploy" {
 }
 
 resource "kubectl_manifest" "spinnaker_ingress" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
@@ -1242,7 +1248,7 @@ resource "kubectl_manifest" "spinnaker_ingress" {
 }
 
 resource "kubectl_manifest" "spinnaker_gate_ingress" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
@@ -1277,7 +1283,7 @@ resource "kubectl_manifest" "spinnaker_gate_ingress" {
 
 # Intercept Gate's default post-logout redirect and send to Azure AD logout
 resource "kubectl_manifest" "spinnaker_logout_redirect" {
-  count = var.spinnaker_enabled ? 1 : 0
+  count = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
 
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
@@ -1318,18 +1324,21 @@ resource "kubectl_manifest" "spinnaker_logout_redirect" {
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
 data "kubernetes_service" "teleport" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   metadata {
     name      = "teleport-cluster"
     namespace = "teleport"
   }
 
-  depends_on = [helm_release.teleport]
+  depends_on = [helm_release.teleport[0]]
 }
 
 resource "cloudflare_record" "teleport" {
+  count   = var.in_cluster_resources_enabled ? 1 : 0
   zone_id = var.cloudflare_zone_id
   name    = "teleport"
-  value   = data.kubernetes_service.teleport.status[0].load_balancer[0].ingress[0].ip
+  value   = data.kubernetes_service.teleport[0].status[0].load_balancer[0].ingress[0].ip
   type    = "A"
   proxied = false
 }

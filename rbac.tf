@@ -119,7 +119,7 @@ resource "azuread_application_password" "argocd" {
 # ------------------------------------------------------------
 
 resource "azuread_application" "spinnaker" {
-  count                   = var.spinnaker_enabled ? 1 : 0
+  count                   = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   display_name            = "spinnaker"
   group_membership_claims = ["SecurityGroup"]
 
@@ -149,13 +149,13 @@ resource "azuread_application" "spinnaker" {
 }
 
 resource "azuread_service_principal" "spinnaker" {
-  count                        = var.spinnaker_enabled ? 1 : 0
+  count                        = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   client_id                    = azuread_application.spinnaker[0].client_id
   app_role_assignment_required = false
 }
 
 resource "azuread_application_password" "spinnaker" {
-  count                 = var.spinnaker_enabled ? 1 : 0
+  count                 = var.spinnaker_enabled && var.in_cluster_resources_enabled ? 1 : 0
   display_name          = "spinnaker-client-secret"
   application_object_id = azuread_application.spinnaker[0].object_id
 }
@@ -165,6 +165,8 @@ resource "azuread_application_password" "spinnaker" {
 # ------------------------------------------------------------
 
 resource "kubernetes_cluster_role" "developer" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   metadata {
     name = "developer"
   }
@@ -185,6 +187,8 @@ resource "kubernetes_cluster_role" "developer" {
 }
 
 resource "kubernetes_cluster_role_binding" "admins" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   metadata {
     name = "entra-admins"
   }
@@ -202,6 +206,8 @@ resource "kubernetes_cluster_role_binding" "admins" {
 }
 
 resource "kubernetes_cluster_role_binding" "developers" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   metadata {
     name = "entra-developers"
   }
@@ -215,10 +221,12 @@ resource "kubernetes_cluster_role_binding" "developers" {
     kind      = "Group"
     name      = azuread_group.aks_developers.object_id
   }
-  depends_on = [kubernetes_cluster_role.developer]
+  depends_on = [kubernetes_cluster_role.developer[0]]
 }
 
 resource "kubernetes_cluster_role_binding" "viewers" {
+  count = var.in_cluster_resources_enabled ? 1 : 0
+
   metadata {
     name = "entra-viewers"
   }
