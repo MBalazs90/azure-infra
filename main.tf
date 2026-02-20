@@ -63,6 +63,7 @@ locals {
   velero_storage_account_name     = "velero${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 18)}"
   external_secrets_key_vault_name = "kv-${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 8)}-addons"
   karpenter_subnet_id             = length(trimspace(var.karpenter_vnet_subnet_id)) > 0 ? var.karpenter_vnet_subnet_id : azurerm_subnet.karpenter.id
+  teleport_lb_ip                  = try(data.kubernetes_service.teleport[0].status[0].load_balancer[0].ingress[0].ip, "")
 }
 
 provider "helm" {
@@ -1374,10 +1375,10 @@ data "kubernetes_service" "teleport" {
 }
 
 resource "cloudflare_record" "teleport" {
-  count   = var.in_cluster_resources_enabled ? 1 : 0
+  count   = var.in_cluster_resources_enabled && length(local.teleport_lb_ip) > 0 ? 1 : 0
   zone_id = var.cloudflare_zone_id
   name    = "teleport"
-  value   = data.kubernetes_service.teleport[0].status[0].load_balancer[0].ingress[0].ip
+  value   = local.teleport_lb_ip
   type    = "A"
   proxied = false
 }
