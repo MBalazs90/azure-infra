@@ -9,7 +9,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: kyverno
   source:
-    repoURL: https://github.com/MBalazs90/azure-infra.git
+    repoURL: git@github.com:MBalazs90/azure-infra.git
     targetRevision: main
     path: charts/kyverno
   syncPolicy:
