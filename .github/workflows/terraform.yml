@@ -9,6 +9,10 @@ on:
       - main
   workflow_dispatch:
 
+concurrency:
+  group: terraform-main
+  cancel-in-progress: false
+
 jobs:
   terraform:
     name: Terraform Plan & Apply
@@ -27,6 +31,25 @@ jobs:
         with:
           terraform_version: "1.6.6"
 
+      - name: Recover stale state lease
+        run: |
+          set -euo pipefail
+          LEASE_STATUS=$(az storage blob show \
+            --account-name tfstatew27h0c4b \
+            --container-name tfstate \
+            --name staging.terraform.tfstate \
+            --auth-mode login \
+            --query "properties.lease.status" -o tsv)
+          if [ "$LEASE_STATUS" = "locked" ]; then
+            echo "State blob lease is locked, breaking stale lease"
+            az storage blob lease break \
+              --account-name tfstatew27h0c4b \
+              --container-name tfstate \
+              --blob-name staging.terraform.tfstate \
+              --auth-mode login \
+              --output none
+          fi
+
       - name: Terraform Init
         run: terraform init
 
@@ -44,6 +67,38 @@ jobs:
 
       - name: Terraform Validate
         run: terraform validate
+
+      - name: Adopt existing in-cluster resources
+        run: |
+          set -euo pipefail
+
+          if ! terraform state show 'helm_release.teleport[0]' >/dev/null 2>&1; then
+            terraform import 'helm_release.teleport[0]' 'teleport/teleport-cluster' || true
+          fi
+
+          if ! terraform state show 'kubernetes_cluster_role.developer[0]' >/dev/null 2>&1; then
+            terraform import 'kubernetes_cluster_role.developer[0]' 'developer' || true
+          fi
+
+          if ! terraform state show 'kubernetes_cluster_role_binding.admins[0]' >/dev/null 2>&1; then
+            terraform import 'kubernetes_cluster_role_binding.admins[0]' 'entra-admins' || true
+          fi
+
+          if ! terraform state show 'kubernetes_cluster_role_binding.viewers[0]' >/dev/null 2>&1; then
+            terraform import 'kubernetes_cluster_role_binding.viewers[0]' 'entra-viewers' || true
+          fi
+        env:
+          TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
+          TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
+          TF_VAR_spinnaker_hostname: ${{ secrets.SPINNAKER_HOSTNAME }}
+          TF_VAR_letsencrypt_email: ${{ secrets.LETSENCRYPT_EMAIL }}
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+          TF_VAR_admin_object_ids: ${{ secrets.ADMIN_OBJECT_IDS || '[]' }}
+          TF_VAR_teleport_node_token: ${{ secrets.TELEPORT_NODE_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
 
       - name: Terraform Plan
         run: terraform plan -out=tfplan
