@@ -119,6 +119,7 @@ resource "azuread_application_password" "argocd" {
 # ------------------------------------------------------------
 
 resource "azuread_application" "spinnaker" {
+  count                   = var.spinnaker_enabled ? 1 : 0
   display_name            = "spinnaker"
   group_membership_claims = ["SecurityGroup"]
 
@@ -148,13 +149,15 @@ resource "azuread_application" "spinnaker" {
 }
 
 resource "azuread_service_principal" "spinnaker" {
-  client_id                    = azuread_application.spinnaker.client_id
+  count                        = var.spinnaker_enabled ? 1 : 0
+  client_id                    = azuread_application.spinnaker[0].client_id
   app_role_assignment_required = false
 }
 
 resource "azuread_application_password" "spinnaker" {
+  count                 = var.spinnaker_enabled ? 1 : 0
   display_name          = "spinnaker-client-secret"
-  application_object_id = azuread_application.spinnaker.object_id
+  application_object_id = azuread_application.spinnaker[0].object_id
 }
 
 # ------------------------------------------------------------

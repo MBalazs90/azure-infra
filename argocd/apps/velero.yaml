@@ -1,0 +1,62 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: velero
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: velero
+  source:
+    repoURL: https://vmware-tanzu.github.io/helm-charts
+    chart: velero
+    targetRevision: 11.1.1
+    helm:
+      values: |
+        podLabels:
+          azure.workload.identity/use: "true"
+        initContainers:
+          - name: velero-plugin-for-microsoft-azure
+            image: velero/velero-plugin-for-microsoft-azure:v1.13.0
+            imagePullPolicy: IfNotPresent
+            volumeMounts:
+              - mountPath: /target
+                name: plugins
+        serviceAccount:
+          server:
+            create: true
+            name: velero
+            annotations:
+              azure.workload.identity/client-id: "REPLACE_VELERO_CLIENT_ID"
+        credentials:
+          useSecret: false
+        configuration:
+          backupStorageLocation:
+            - name: default
+              provider: azure
+              bucket: velero
+              default: true
+              config:
+                useAAD: "true"
+                resourceGroup: rg-network
+                storageAccount: velerof4e5099d8ce8f75ce9
+                storageAccountURI: https://velerof4e5099d8ce8f75ce9.blob.core.windows.net/
+                subscriptionId: 5ce976f1-fde8-4053-b783-212616cead9e
+          uploaderType: kopia
+          defaultVolumesToFsBackup: true
+        snapshotsEnabled: false
+        deployNodeAgent: true
+        schedules:
+          daily:
+            disabled: false
+            schedule: "0 2 * * *"
+            template:
+              ttl: "168h"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

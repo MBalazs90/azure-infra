@@ -1,0 +1,57 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: karpenter
+  namespace: argocd
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  source:
+    repoURL: oci://mcr.microsoft.com/aks/karpenter
+    chart: karpenter
+    targetRevision: 1.6.1
+    helm:
+      values: |
+        replicas: 1
+        serviceAccount:
+          create: true
+          name: karpenter-sa
+          annotations:
+            azure.workload.identity/client-id: "REPLACE_KARPENTER_CLIENT_ID"
+        podLabels:
+          azure.workload.identity/use: "true"
+        settings:
+          clusterName: "aks-cluster"
+          clusterEndpoint: "REPLACE_AKS_API_ENDPOINT"
+        controller:
+          env:
+            - name: KUBELET_BOOTSTRAP_TOKEN
+              value: "REPLACE_KUBELET_BOOTSTRAP_TOKEN"
+            - name: SSH_PUBLIC_KEY
+              value: "REPLACE_SSH_PUBLIC_KEY"
+            - name: VNET_SUBNET_ID
+              value: "REPLACE_KARPENTER_SUBNET_ID"
+            - name: VNET_GUID
+              value: "REPLACE_VNET_GUID"
+            - name: NODE_IDENTITIES
+              value: "REPLACE_NODE_IDENTITIES"
+            - name: NETWORK_PLUGIN
+              value: "REPLACE_NETWORK_PLUGIN"
+            - name: NETWORK_PLUGIN_MODE
+              value: "REPLACE_NETWORK_PLUGIN_MODE"
+            - name: NETWORK_POLICY
+              value: "REPLACE_NETWORK_POLICY"
+            - name: ARM_SUBSCRIPTION_ID
+              value: "5ce976f1-fde8-4053-b783-212616cead9e"
+            - name: AZURE_NODE_RESOURCE_GROUP
+              value: "rg-aks-nodes"
+            - name: LOCATION
+              value: "eastus"
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true

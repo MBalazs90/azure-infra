@@ -79,6 +79,12 @@ variable "spinnaker_hostname" {
   type        = string
 }
 
+variable "spinnaker_enabled" {
+  description = "Enable Spinnaker resources and deployment"
+  type        = bool
+  default     = false
+}
+
 variable "letsencrypt_email" {
   description = "Email address for Let's Encrypt certificate notifications"
   type        = string

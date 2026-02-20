@@ -213,6 +213,7 @@ resource "azurerm_public_ip" "nginx_ingress" {
 
 # NGINX Ingress Controller with public Azure Load Balancer
 resource "helm_release" "nginx_ingress" {
+  count            = 0 # migrated to ArgoCD Application
   name             = "nginx-ingress"
   repository       = "https://kubernetes.github.io/ingress-nginx"
   chart            = "ingress-nginx"
@@ -243,6 +244,7 @@ resource "helm_release" "nginx_ingress" {
 
 # cert-manager for TLS certificate management
 resource "helm_release" "cert_manager" {
+  count            = 0 # migrated to ArgoCD Application
   name             = "cert-manager"
   repository       = "https://charts.jetstack.io"
   chart            = "cert-manager"
@@ -259,6 +261,7 @@ resource "helm_release" "cert_manager" {
 }
 
 resource "helm_release" "karpenter" {
+  count      = 0 # migrated to ArgoCD Application
   name       = "karpenter"
   repository = "oci://mcr.microsoft.com/aks/karpenter"
   chart      = "karpenter"
@@ -314,15 +317,17 @@ resource "helm_release" "karpenter" {
 
 # Default Karpenter class/pool pinned to Standard_D4s_v3, managed via local Helm chart
 resource "helm_release" "karpenter_config" {
+  count     = 0 # migrate Karpenter config manifests to GitOps repo before re-enabling
   name      = "karpenter-config"
   chart     = "${path.module}/charts/karpenter"
   namespace = "kube-system"
   timeout   = 600
 
-  depends_on = [helm_release.karpenter]
+  depends_on = [helm_release.argocd]
 }
 
 resource "helm_release" "velero" {
+  count            = 0 # migrated to ArgoCD Application
   name             = "velero"
   repository       = "https://vmware-tanzu.github.io/helm-charts"
   chart            = "velero"
@@ -383,7 +388,7 @@ resource "helm_release" "velero" {
 }
 
 resource "helm_release" "datadog_operator" {
-  count            = var.datadog_enabled ? 1 : 0
+  count            = 0 # migrated to ArgoCD Application
   name             = "datadog-operator"
   repository       = "https://helm.datadoghq.com"
   chart            = "datadog-operator"
@@ -403,7 +408,7 @@ resource "helm_release" "datadog_operator" {
 }
 
 resource "kubernetes_secret" "datadog_api_key" {
-  count = var.datadog_enabled ? 1 : 0
+  count = 0 # managed by ArgoCD
 
   metadata {
     name      = "datadog-secret"
@@ -414,11 +419,11 @@ resource "kubernetes_secret" "datadog_api_key" {
     "api-key" = var.datadog_api_key
   }
 
-  depends_on = [helm_release.datadog_operator]
+  depends_on = [helm_release.argocd]
 }
 
 resource "kubectl_manifest" "datadog_agent" {
-  count = var.datadog_enabled ? 1 : 0
+  count = 0 # managed by ArgoCD
 
   yaml_body = <<-YAML
     apiVersion: datadoghq.com/v2alpha1
@@ -446,14 +451,12 @@ resource "kubectl_manifest" "datadog_agent" {
           enabled: true
   YAML
 
-  depends_on = [
-    helm_release.datadog_operator,
-    kubernetes_secret.datadog_api_key,
-  ]
+  depends_on = [helm_release.argocd]
 }
 
 # Kyverno policy engine (admission control + policy reports)
 resource "helm_release" "kyverno" {
+  count            = 0 # migrated to ArgoCD Application
   name             = "kyverno"
   repository       = "https://kyverno.github.io/kyverno/"
   chart            = "kyverno"
@@ -474,17 +477,20 @@ resource "helm_release" "kyverno" {
 
 # Starter Kyverno policies managed by Helm chart files
 resource "helm_release" "kyverno_policies" {
+  count     = 0 # migrate Kyverno policies to GitOps repo before re-enabling
   name      = "kyverno-policies"
   chart     = "${path.module}/charts/kyverno"
   namespace = "kyverno"
   timeout   = 600
 
-  depends_on = [helm_release.kyverno]
+  depends_on = [helm_release.argocd]
 }
 
 # Let's Encrypt production issuer — DNS-01 via Cloudflare for all certificates
 # (HTTP-01 won't work because nginx whitelist-source-range blocks Let's Encrypt validators)
 resource "kubectl_manifest" "cluster_issuer_prod" {
+  count = 0 # managed by ArgoCD
+
   yaml_body = <<-YAML
     apiVersion: cert-manager.io/v1
     kind: ClusterIssuer
@@ -504,11 +510,13 @@ resource "kubectl_manifest" "cluster_issuer_prod" {
                   key: api-token
   YAML
 
-  depends_on = [helm_release.cert_manager]
+  depends_on = [helm_release.argocd]
 }
 
 # Cloudflare API token secret for cert-manager DNS-01 challenges
 resource "kubernetes_secret" "cloudflare_api_token" {
+  count = 0 # managed by ArgoCD
+
   metadata {
     name      = "cloudflare-api-token"
     namespace = "cert-manager"
@@ -518,7 +526,7 @@ resource "kubernetes_secret" "cloudflare_api_token" {
     api-token = var.cloudflare_api_token
   }
 
-  depends_on = [helm_release.cert_manager]
+  depends_on = [helm_release.argocd]
 }
 
 # ArgoCD with ClusterIP service and TLS ingress
@@ -584,12 +592,12 @@ resource "helm_release" "argocd" {
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
-    helm_release.nginx_ingress,
-    helm_release.cert_manager,
-    kubectl_manifest.cluster_issuer_prod,
     azuread_application_password.argocd,
   ]
 }
+
+## ArgoCD addon Applications are no longer managed by Terraform.
+## Apply `argocd/root-app.yaml` once after ArgoCD install and let ArgoCD own addon lifecycle.
 
 # Teleport Community Edition — self-hosted auth+proxy+kubernetes in standalone mode
 resource "helm_release" "teleport" {
@@ -603,8 +611,7 @@ resource "helm_release" "teleport" {
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
-    helm_release.cert_manager,
-    kubectl_manifest.cluster_issuer_prod,
+    helm_release.argocd,
   ]
 
   values = [
@@ -791,6 +798,7 @@ resource "cloudflare_record" "argocd" {
 }
 
 resource "cloudflare_record" "spinnaker" {
+  count           = var.spinnaker_enabled ? 1 : 0
   zone_id         = var.cloudflare_zone_id
   name            = "spinnaker"
   value           = azurerm_public_ip.nginx_ingress.ip_address
@@ -803,6 +811,8 @@ resource "cloudflare_record" "spinnaker" {
 
 # One-time cleanup of Spinnaker Operator remnants from the cluster
 resource "null_resource" "cleanup_operator" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   triggers = {
     migration = "operator-to-halyard-v1"
   }
@@ -844,12 +854,15 @@ data "azurerm_storage_account" "tfstate" {
 }
 
 resource "azurerm_storage_container" "spinnaker" {
+  count                 = var.spinnaker_enabled ? 1 : 0
   name                  = "spinnaker"
   storage_account_name  = data.azurerm_storage_account.tfstate.name
   container_access_type = "private"
 }
 
 resource "kubernetes_namespace" "spinnaker" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   metadata {
     name = "spinnaker"
   }
@@ -858,6 +871,8 @@ resource "kubernetes_namespace" "spinnaker" {
 
 # Storage account key secret for Spinnaker front50 AZS access
 resource "kubernetes_secret" "spinnaker_azs" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   metadata {
     name      = "spinnaker-azs"
     namespace = "spinnaker"
@@ -865,12 +880,14 @@ resource "kubernetes_secret" "spinnaker_azs" {
   data = {
     storageAccountKey = data.azurerm_storage_account.tfstate.primary_access_key
   }
-  depends_on = [kubernetes_namespace.spinnaker]
+  depends_on = [kubernetes_namespace.spinnaker[0]]
 }
 
 # Standalone Redis for Spinnaker (the chart's bundled Bitnami Redis sub-chart
 # is broken — all versioned tags removed from Docker Hub)
 resource "kubernetes_deployment" "spinnaker_redis" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   metadata {
     name      = "spin-redis"
     namespace = "spinnaker"
@@ -885,6 +902,17 @@ resource "kubernetes_deployment" "spinnaker_redis" {
         labels = { app = "spin-redis" }
       }
       spec {
+        node_selector = {
+          workload-type = "spot"
+        }
+
+        toleration {
+          key      = "workload-type"
+          operator = "Equal"
+          value    = "spot"
+          effect   = "NoSchedule"
+        }
+
         container {
           name  = "redis"
           image = "redis:7-alpine"
@@ -896,10 +924,12 @@ resource "kubernetes_deployment" "spinnaker_redis" {
       }
     }
   }
-  depends_on = [kubernetes_namespace.spinnaker]
+  depends_on = [kubernetes_namespace.spinnaker[0]]
 }
 
 resource "kubernetes_service" "spinnaker_redis" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   metadata {
     name      = "spin-redis"
     namespace = "spinnaker"
@@ -911,12 +941,14 @@ resource "kubernetes_service" "spinnaker_redis" {
       target_port = 6379
     }
   }
-  depends_on = [kubernetes_namespace.spinnaker]
+  depends_on = [kubernetes_namespace.spinnaker[0]]
 }
 
 # Pre-upgrade normalization: reset Gate readiness probe to Halyard-compatible form
 # before Helm upgrade hook runs. This avoids probe merge conflicts in hal deploy apply.
 resource "null_resource" "spinnaker_pre_upgrade" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   triggers = {
     main_tf_hash       = filesha256("${path.module}/main.tf")
     spinnaker_hostname = var.spinnaker_hostname
@@ -938,10 +970,11 @@ resource "null_resource" "spinnaker_pre_upgrade" {
     EOT
   }
 
-  depends_on = [azurerm_kubernetes_cluster.aks, kubernetes_namespace.spinnaker]
+  depends_on = [azurerm_kubernetes_cluster.aks, kubernetes_namespace.spinnaker[0]]
 }
 
 resource "helm_release" "spinnaker" {
+  count            = var.spinnaker_enabled ? 1 : 0
   name             = "spinnaker"
   repository       = "https://opsmx.github.io/spinnaker-helm/"
   chart            = "spinnaker"
@@ -952,16 +985,14 @@ resource "helm_release" "spinnaker" {
   wait_for_jobs    = false # Install job's hal deploy apply generates invalid specs; we fix in post-deploy
 
   depends_on = [
-    null_resource.cleanup_operator,
+    null_resource.cleanup_operator[0],
     azurerm_kubernetes_cluster.aks,
-    kubernetes_namespace.spinnaker,
-    null_resource.spinnaker_pre_upgrade,
-    kubernetes_deployment.spinnaker_redis,
-    kubernetes_service.spinnaker_redis,
-    kubernetes_secret.spinnaker_azs,
-    helm_release.nginx_ingress,
-    helm_release.cert_manager,
-    kubectl_manifest.cluster_issuer_prod,
+    kubernetes_namespace.spinnaker[0],
+    null_resource.spinnaker_pre_upgrade[0],
+    kubernetes_deployment.spinnaker_redis[0],
+    kubernetes_service.spinnaker_redis[0],
+    kubernetes_secret.spinnaker_azs[0],
+    helm_release.argocd,
   ]
 
   values = [
@@ -982,8 +1013,8 @@ resource "helm_release" "spinnaker" {
           configure_security.sh: |
             $HAL_COMMAND config security authn oauth2 edit \
               --provider azure \
-              --client-id "${azuread_application.spinnaker.client_id}" \
-              --client-secret "${azuread_application_password.spinnaker.value}" \
+              --client-id "${azuread_application.spinnaker[0].client_id}" \
+              --client-secret "${azuread_application_password.spinnaker[0].value}" \
               --user-authorization-uri "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/authorize" \
               --access-token-uri "https://login.microsoftonline.com/${data.azurerm_client_config.current.tenant_id}/oauth2/v2.0/token" \
               --user-info-uri "https://graph.microsoft.com/oidc/userinfo" \
@@ -1016,8 +1047,8 @@ resource "helm_release" "spinnaker" {
                   client:
                     registration:
                       azure:
-                        client-id: "${azuread_application.spinnaker.client_id}"
-                        client-secret: "${azuread_application_password.spinnaker.value}"
+                        client-id: "${azuread_application.spinnaker[0].client_id}"
+                        client-secret: "${azuread_application_password.spinnaker[0].value}"
                         scope: openid,profile,email
                         redirect-uri: "https://${var.spinnaker_hostname}/gate/login/oauth2/code/azure"
                         authorization-grant-type: authorization_code
@@ -1031,7 +1062,7 @@ resource "helm_release" "spinnaker" {
               oauth2:
                 enabled: true
                 client:
-                  clientId: "${azuread_application.spinnaker.client_id}"
+                  clientId: "${azuread_application.spinnaker[0].client_id}"
                 userInfoMapping:
                   email: email
                   firstName: given_name
@@ -1110,8 +1141,10 @@ resource "helm_release" "spinnaker" {
 # Post-deploy fixes: Halyard's PVC persists stale config and it hardcodes /health readiness probe.
 # This resource runs after every Helm revision to fix both issues.
 resource "null_resource" "spinnaker_post_deploy" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   triggers = {
-    helm_revision = helm_release.spinnaker.metadata[0].revision
+    helm_revision = helm_release.spinnaker[0].metadata[0].revision
   }
 
   provisioner "local-exec" {
@@ -1151,6 +1184,18 @@ resource "null_resource" "spinnaker_post_deploy" {
       kubectl patch deployment spin-gate -n spinnaker --type=json -p \
         '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/gate/health","port":8084},"initialDelaySeconds":60,"periodSeconds":10,"failureThreshold":6,"successThreshold":1}}]' 2>/dev/null || true
 
+      # Fix 4: Pin Spinnaker workloads to spot NodePool
+      echo "Applying spot nodeSelector/toleration to Spinnaker workloads..."
+      for DEP in $(kubectl get deploy -n spinnaker -o name 2>/dev/null); do
+        kubectl patch "$DEP" -n spinnaker --type=merge -p \
+          '{"spec":{"template":{"spec":{"nodeSelector":{"workload-type":"spot"},"tolerations":[{"key":"workload-type","operator":"Equal","value":"spot","effect":"NoSchedule"}]}}}}' 2>/dev/null || true
+      done
+
+      for STS in $(kubectl get statefulset -n spinnaker -o name 2>/dev/null); do
+        kubectl patch "$STS" -n spinnaker --type=merge -p \
+          '{"spec":{"template":{"spec":{"nodeSelector":{"workload-type":"spot"},"tolerations":[{"key":"workload-type","operator":"Equal","value":"spot","effect":"NoSchedule"}]}}}}' 2>/dev/null || true
+      done
+
       # Wait for all services to roll out (env change triggers rollouts)
       for SVC in clouddriver rosco echo front50 igor orca gate; do
         echo "Waiting for spin-$SVC rollout..."
@@ -1159,10 +1204,12 @@ resource "null_resource" "spinnaker_post_deploy" {
     BASH
   }
 
-  depends_on = [helm_release.spinnaker]
+  depends_on = [helm_release.spinnaker[0]]
 }
 
 resource "kubectl_manifest" "spinnaker_ingress" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
     kind: Ingress
@@ -1191,10 +1238,12 @@ resource "kubectl_manifest" "spinnaker_ingress" {
                       number: 9000
   YAML
 
-  depends_on = [helm_release.spinnaker]
+  depends_on = [helm_release.spinnaker[0]]
 }
 
 resource "kubectl_manifest" "spinnaker_gate_ingress" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
     kind: Ingress
@@ -1223,11 +1272,13 @@ resource "kubectl_manifest" "spinnaker_gate_ingress" {
                       number: 8084
   YAML
 
-  depends_on = [helm_release.spinnaker]
+  depends_on = [helm_release.spinnaker[0]]
 }
 
 # Intercept Gate's default post-logout redirect and send to Azure AD logout
 resource "kubectl_manifest" "spinnaker_logout_redirect" {
+  count = var.spinnaker_enabled ? 1 : 0
+
   yaml_body = <<-YAML
     apiVersion: networking.k8s.io/v1
     kind: Ingress
@@ -1262,7 +1313,7 @@ resource "kubectl_manifest" "spinnaker_logout_redirect" {
                       number: 8084
   YAML
 
-  depends_on = [helm_release.spinnaker]
+  depends_on = [helm_release.spinnaker[0]]
 }
 
 # Read actual LB IP assigned by AKS (no pre-created PIP for teleport)
