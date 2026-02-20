@@ -60,8 +60,9 @@ locals {
     cluster_ca_certificate = base64decode(azurerm_kubernetes_cluster.aks.kube_admin_config.0.cluster_ca_certificate)
   }
 
-  velero_storage_account_name = "velero${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 18)}"
-  karpenter_subnet_id         = length(trimspace(var.karpenter_vnet_subnet_id)) > 0 ? var.karpenter_vnet_subnet_id : azurerm_subnet.karpenter.id
+  velero_storage_account_name     = "velero${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 18)}"
+  external_secrets_key_vault_name = "kv-${substr(md5(data.azurerm_client_config.current.subscription_id), 0, 8)}-addons"
+  karpenter_subnet_id             = length(trimspace(var.karpenter_vnet_subnet_id)) > 0 ? var.karpenter_vnet_subnet_id : azurerm_subnet.karpenter.id
 }
 
 provider "helm" {
@@ -188,6 +189,43 @@ resource "azurerm_user_assigned_identity" "velero" {
   location            = data.azurerm_resource_group.main.location
   resource_group_name = data.azurerm_resource_group.main.name
   tags                = var.tags
+}
+
+resource "azurerm_user_assigned_identity" "external_secrets" {
+  name                = "id-external-secrets"
+  location            = data.azurerm_resource_group.main.location
+  resource_group_name = data.azurerm_resource_group.main.name
+  tags                = var.tags
+}
+
+resource "azurerm_key_vault" "addons" {
+  name                          = local.external_secrets_key_vault_name
+  location                      = data.azurerm_resource_group.main.location
+  resource_group_name           = data.azurerm_resource_group.main.name
+  tenant_id                     = data.azurerm_client_config.current.tenant_id
+  sku_name                      = "standard"
+  purge_protection_enabled      = false
+  soft_delete_retention_days    = 7
+  enable_rbac_authorization     = true
+  public_network_access_enabled = true
+  tags                          = var.tags
+}
+
+resource "azurerm_role_assignment" "external_secrets_key_vault_reader" {
+  scope                = azurerm_key_vault.addons.id
+  role_definition_name = "Key Vault Secrets User"
+  principal_id         = azurerm_user_assigned_identity.external_secrets.principal_id
+}
+
+resource "azurerm_federated_identity_credential" "external_secrets" {
+  name                = "fic-external-secrets"
+  resource_group_name = data.azurerm_resource_group.main.name
+  parent_id           = azurerm_user_assigned_identity.external_secrets.id
+  audience            = ["api://AzureADTokenExchange"]
+  issuer              = azurerm_kubernetes_cluster.aks.oidc_issuer_url
+  subject             = "system:serviceaccount:external-secrets:external-secrets"
+
+  depends_on = [azurerm_kubernetes_cluster.aks]
 }
 
 resource "azurerm_federated_identity_credential" "velero" {

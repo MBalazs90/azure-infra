@@ -34,6 +34,24 @@ output "ingress_public_ip" {
   value       = azurerm_public_ip.nginx_ingress.ip_address
 }
 
+output "addons_key_vault_name" {
+  description = "Azure Key Vault name for addon runtime secrets"
+  value       = azurerm_key_vault.addons.name
+}
+
+output "external_secrets_identity_client_id" {
+  description = "Client ID for External Secrets Workload Identity"
+  value       = azurerm_user_assigned_identity.external_secrets.client_id
+}
+
+output "addons_secret_seed_commands" {
+  description = "Commands to seed Key Vault secrets consumed by External Secrets"
+  value       = <<-EOT
+    az keyvault secret set --vault-name ${azurerm_key_vault.addons.name} --name cloudflare-api-token --value '<cloudflare_api_token>'
+    az keyvault secret set --vault-name ${azurerm_key_vault.addons.name} --name datadog-api-key --value '<datadog_api_key>'
+  EOT
+}
+
 output "entra_group_ids" {
   description = "Entra ID security group object IDs"
   value = {
