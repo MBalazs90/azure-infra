@@ -30,6 +30,18 @@ jobs:
       - name: Terraform Init
         run: terraform init
 
+      - name: Prune deprecated in-cluster state entries
+        run: |
+          set -euo pipefail
+          while IFS= read -r addr; do
+            case "$addr" in
+              helm_release.nginx_ingress*|helm_release.cert_manager*|helm_release.karpenter*|helm_release.velero*|helm_release.datadog_operator*|helm_release.kyverno*|helm_release.karpenter_config*|helm_release.kyverno_policies*|kubectl_manifest.cluster_issuer_prod*|kubectl_manifest.datadog_agent*|kubernetes_secret.datadog_api_key*|kubernetes_secret.cloudflare_api_token*|azuread_application.spinnaker*|azuread_application_password.spinnaker*|azuread_service_principal.spinnaker*|kubernetes_namespace.spinnaker*|kubernetes_secret.spinnaker_azs*|kubernetes_deployment.spinnaker_redis*|kubernetes_service.spinnaker_redis*|helm_release.spinnaker*|null_resource.cleanup_operator*|null_resource.spinnaker_pre_upgrade*|null_resource.spinnaker_post_deploy*|kubectl_manifest.spinnaker_ingress*|kubectl_manifest.spinnaker_gate_ingress*|kubectl_manifest.spinnaker_logout_redirect*)
+                echo "Removing stale state entry: $addr"
+                terraform state rm "$addr" || true
+                ;;
+            esac
+          done < <(terraform state list || true)
+
       - name: Terraform Validate
         run: terraform validate
 
