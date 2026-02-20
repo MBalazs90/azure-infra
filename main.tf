@@ -647,6 +647,7 @@ resource "helm_release" "teleport" {
   create_namespace = true
   version          = "16.4.3"
   timeout          = 1200
+  wait             = false
 
   depends_on = [
     azurerm_kubernetes_cluster.aks,
