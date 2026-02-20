@@ -87,6 +87,10 @@ jobs:
           if ! terraform state show 'kubernetes_cluster_role_binding.viewers[0]' >/dev/null 2>&1; then
             terraform import 'kubernetes_cluster_role_binding.viewers[0]' 'entra-viewers' || true
           fi
+
+          if ! terraform state show 'kubernetes_cluster_role_binding.developers[0]' >/dev/null 2>&1; then
+            terraform import 'kubernetes_cluster_role_binding.developers[0]' 'entra-developers' || true
+          fi
         env:
           TF_VAR_aks_identity_id: ${{ secrets.AKS_IDENTITY_ID }}
           TF_VAR_argocd_hostname: ${{ secrets.ARGOCD_HOSTNAME }}
