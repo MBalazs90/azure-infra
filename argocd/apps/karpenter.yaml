@@ -19,12 +19,12 @@ spec:
           create: true
           name: karpenter-sa
           annotations:
-            azure.workload.identity/client-id: "REPLACE_KARPENTER_CLIENT_ID"
+            azure.workload.identity/client-id: "b39cb93b-1ee9-45a2-a4f4-f9f9c121f702"
         podLabels:
           azure.workload.identity/use: "true"
         settings:
           clusterName: "aks-cluster"
-          clusterEndpoint: "REPLACE_AKS_API_ENDPOINT"
+          clusterEndpoint: "https://aks-cluster-o9vctevu.46aaa9ef-3418-4d86-8731-3ed2cabaf57b.privatelink.eastus.azmk8s.io"
         controller:
           env:
             - name: KUBELET_BOOTSTRAP_TOKEN
@@ -33,19 +33,17 @@ spec:
                   name: karpenter-runtime
                   key: kubelet-bootstrap-token
             - name: SSH_PUBLIC_KEY
-              value: "REPLACE_SSH_PUBLIC_KEY"
+              value: "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAACAQDmXagmJlj8+sQ9vyVTMQIPa6odY+KddCU0TacdNVvCp5aNPnZPt0XTIRUoMFXPj48u6KXWfpfaabFepVfi5Jvxuhznb3IQPlQIkfHB/1hwe3MQkJrkHkvpd0PvjuhjkAtmgGil555ZDe1YTXrUAuHEmEa+pkhJyVPv8kEdqc8iJtnpn2Ph3c9cdZ3Ipk1nklGz2FCAZXiB+iGJfzALuDrbwSXXHc/Fm1VXQVri2PPP/5GOdYYpeg5RfRf8A7WuXJGZT0AcjTP6JeDjX7B3xVg3yyT42OheH/Themsd8x0JpjkHDygg+wHoU4x6pyJwAyHJ9gfthNFl7B7UrVHnjK4UqSKBuMk1W8xDQQ/2f8tygTJSak9qIncsw7rJRRE1dVL6/nsdTIBCZZZmiJazv3Bn+iK4o+UnxHpQvLyTWYwJCApJ6HCjXnJVVkMYnXXSoKtrt1Cd25GkK6kR8m8NE/xtu8eHxA/Tb0x58UjwBI9N48JTwY5OdxT+f64TAPX8U2ZLkyXh9376JjwmYteBnuyxKSgI00opn9WRRh2TZV6KIHrqfowwCiTupmbSM1M8bTE3LwECPY4EIleSeGnmXHpKo1IitRkYR28L0x0IuBETaghlRG9SI8eBdsg6ezVlkn6uiodaHXU9nsrTDwztI9v2Nms12S1wS0Fc+0rhx5bJ4w=="
             - name: VNET_SUBNET_ID
-              value: "REPLACE_KARPENTER_SUBNET_ID"
+              value: "/subscriptions/5ce976f1-fde8-4053-b783-212616cead9e/resourceGroups/rg-network/providers/Microsoft.Network/virtualNetworks/vnet-main/subnets/subnet-1"
             - name: VNET_GUID
-              value: "REPLACE_VNET_GUID"
+              value: "47d89737-7fe1-4e0b-8a20-b764020ae7e2"
             - name: NODE_IDENTITIES
-              value: "REPLACE_NODE_IDENTITIES"
+              value: "/subscriptions/5ce976f1-fde8-4053-b783-212616cead9e/resourcegroups/rg-aks-nodes/providers/Microsoft.ManagedIdentity/userAssignedIdentities/aks-cluster-agentpool"
             - name: NETWORK_PLUGIN
-              value: "REPLACE_NETWORK_PLUGIN"
-            - name: NETWORK_PLUGIN_MODE
-              value: "REPLACE_NETWORK_PLUGIN_MODE"
+              value: "azure"
             - name: NETWORK_POLICY
-              value: "REPLACE_NETWORK_POLICY"
+              value: "azure"
             - name: ARM_SUBSCRIPTION_ID
               value: "5ce976f1-fde8-4053-b783-212616cead9e"
             - name: AZURE_NODE_RESOURCE_GROUP
