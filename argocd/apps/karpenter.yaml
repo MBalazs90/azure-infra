@@ -9,7 +9,7 @@ spec:
     server: https://kubernetes.default.svc
     namespace: kube-system
   source:
-    repoURL: oci://mcr.microsoft.com/aks
+    repoURL: mcr.microsoft.com/aks/karpenter
     chart: karpenter
     targetRevision: 1.6.1
     helm:
