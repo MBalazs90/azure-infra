@@ -28,7 +28,10 @@ spec:
         controller:
           env:
             - name: KUBELET_BOOTSTRAP_TOKEN
-              value: "REPLACE_KUBELET_BOOTSTRAP_TOKEN"
+              valueFrom:
+                secretKeyRef:
+                  name: karpenter-runtime
+                  key: kubelet-bootstrap-token
             - name: SSH_PUBLIC_KEY
               value: "REPLACE_SSH_PUBLIC_KEY"
             - name: VNET_SUBNET_ID

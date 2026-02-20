@@ -91,7 +91,12 @@ jobs:
           if [ "${TF_VAR_datadog_enabled}" = "true" ] && [ -n "${TF_VAR_datadog_api_key}" ]; then
             az keyvault secret set --vault-name "$KV_NAME" --name datadog-api-key --value "$TF_VAR_datadog_api_key" --output none
           fi
+
+          if [ -n "${KARPENTER_KUBELET_BOOTSTRAP_TOKEN:-}" ]; then
+            az keyvault secret set --vault-name "$KV_NAME" --name karpenter-kubelet-bootstrap-token --value "$KARPENTER_KUBELET_BOOTSTRAP_TOKEN" --output none
+          fi
         env:
           TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
           TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
+          KARPENTER_KUBELET_BOOTSTRAP_TOKEN: ${{ secrets.KARPENTER_KUBELET_BOOTSTRAP_TOKEN || '' }}
