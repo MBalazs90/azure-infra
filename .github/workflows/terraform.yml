@@ -75,3 +75,23 @@ jobs:
           TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
           TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
           TF_VAR_datadog_site: ${{ vars.DATADOG_SITE || 'datadoghq.com' }}
+
+      - name: Seed Key Vault runtime secrets
+        if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+        run: |
+          set -euo pipefail
+          KV_NAME=$(az keyvault list -g rg-network --query "[?contains(name, '-addons')].name | [0]" -o tsv)
+          if [ -z "$KV_NAME" ]; then
+            echo "No addons Key Vault found in rg-network"
+            exit 1
+          fi
+
+          az keyvault secret set --vault-name "$KV_NAME" --name cloudflare-api-token --value "$TF_VAR_cloudflare_api_token" --output none
+
+          if [ "${TF_VAR_datadog_enabled}" = "true" ] && [ -n "${TF_VAR_datadog_api_key}" ]; then
+            az keyvault secret set --vault-name "$KV_NAME" --name datadog-api-key --value "$TF_VAR_datadog_api_key" --output none
+          fi
+        env:
+          TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          TF_VAR_datadog_enabled: ${{ vars.DATADOG_ENABLED || 'false' }}
+          TF_VAR_datadog_api_key: ${{ secrets.DATADOG_API_KEY || '' }}
