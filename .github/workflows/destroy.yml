@@ -16,6 +16,10 @@ on:
         description: "Type DESTROY to confirm"
         required: true
 
+concurrency:
+  group: terraform-destroy
+  cancel-in-progress: false
+
 jobs:
   destroy:
     name: Terraform Destroy
@@ -34,6 +38,44 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.6.6"
+
+      - name: Recover stale state lease
+        if: github.event.inputs.target == 'main' || github.event.inputs.target == 'all'
+        run: |
+          set -euo pipefail
+          LEASE_STATUS=$(az storage blob show \
+            --account-name tfstatew27h0c4b \
+            --container-name tfstate \
+            --name staging.terraform.tfstate \
+            --auth-mode login \
+            --query "properties.lease.status" -o tsv)
+          if [ "$LEASE_STATUS" = "locked" ]; then
+            az storage blob lease break \
+              --account-name tfstatew27h0c4b \
+              --container-name tfstate \
+              --blob-name staging.terraform.tfstate \
+              --auth-mode login \
+              --output none
+          fi
+
+      - name: Pre-destroy LB detach cleanup
+        if: github.event.inputs.target == 'main' || github.event.inputs.target == 'all'
+        run: |
+          set +e
+          az aks get-credentials -g rg-network -n aks-cluster --admin --overwrite-existing
+          kubectl -n argocd delete application cluster-addons --ignore-not-found
+          kubectl -n ingress-nginx delete service ingress-nginx-controller --ignore-not-found
+          kubectl -n teleport delete service teleport-cluster --ignore-not-found
+          for i in $(seq 1 30); do
+            ATTACHED=$(az network public-ip show -g rg-network -n pip-nginx-ingress --query "ipConfiguration.id" -o tsv 2>/dev/null)
+            if [ -z "$ATTACHED" ]; then
+              echo "pip-nginx-ingress detached"
+              break
+            fi
+            echo "waiting for pip-nginx-ingress detach ($i/30)"
+            sleep 10
+          done
+          true
 
       - name: Destroy main infrastructure
         if: github.event.inputs.target == 'main' || github.event.inputs.target == 'all'
